@@ -124,15 +124,23 @@ function boot() {
     release: function (lane) { api.onRelease(lane, perf.now); },
     playPhrase: function (err) {
       var notes = h.game.phrase.notes.slice().sort(function (a, b) { return a.time - b.time; });
+      if (err === null) notes = [];
+      // Presses and hold releases in time order, so taps in one lane can
+      // land while a hold in the other lane is still down.
+      var steps = [];
       notes.forEach(function (n) {
-        if (n.judged || n.decoy || err === null) return;
-        h.advanceTo(n.time + err);
-        if (n.judged) return;
-        h.press(n.lane);
-        if (n.hold) {
-          h.advanceTo(n.endTime - 0.02 + err);
-          h.release(n.lane);
-        }
+        if (n.decoy) return;
+        steps.push({ at: n.time + err, note: n, press: true });
+        if (n.hold) steps.push({ at: n.endTime - 0.02 + err, note: n, press: false });
+      });
+      steps.sort(function (a, b) { return a.at - b.at || (a.press ? 1 : -1); });
+      steps.forEach(function (st) {
+        var n = st.note;
+        if (st.press && n.judged) return;
+        if (!st.press && !n.holding) return;
+        h.advanceTo(st.at);
+        if (st.press) { if (!n.judged) h.press(n.lane); }
+        else if (n.holding) h.release(n.lane);
       });
       var end = h.game.phrase ? h.game.phrase.end : 0;
       h.advanceTo(end + 0.5);
