@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Pulse Parade</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="stage-wrap">
+      <canvas id="stage" width="960" height="600"></canvas>
+      <div id="menu" class="hidden"></div>
+      <div id="screen" class="hidden"></div>
+      <button id="hints-btn" title="Show or hide controls (H)">?</button>
+      <aside id="hints" class="hidden">
+        <h3>Controls</h3>
+        <ul>
+          <li><b>F</b> / <b>J</b> or the pads: hit notes on the beat</li>
+          <li>Closer to the beat = more damage</li>
+          <li><b>1 2 3</b>: pick hero</li>
+          <li><b>Q</b> attack, <b>E</b> special (50 groove)</li>
+          <li><b>&larr; &rarr;</b> or click: pick target</li>
+          <li><b>X</b>: end turn</li>
+          <li>Enemy turn: hit notes to block</li>
+          <li><b>Esc</b>: pause, <b>H</b>: hide this</li>
+        </ul>
+      </aside>
+    </div>
+    <div id="pads">
+      <button class="pad" data-lane="L"><span>F</span></button>
+      <button class="pad" data-lane="R"><span>J</span></button>
+    </div>
+  </div>
+  <script src="js/rhythm.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+'use strict';
+// Headless harness: fake page + fake audio clock running the real game scripts.
+var fs = require('node:fs');
+var path = require('node:path');
+var vm = require('node:vm');
+
+var LATENCY = 0.02;
+
+function fakeElement(id) {
+  var classes = new Set(id === 'hints' || id === 'menu' || id === 'screen' ? ['hidden'] : []);
+  var attrs = {};
+  return {
+    id: id,
+    innerHTML: '',
+    textContent: '',
+    disabled: false,
+    classList: {
+      add: function (c) { classes.add(c); },
+      remove: function (c) { classes.delete(c); },
+      contains: function (c) { return classes.has(c); },
+      toggle: function (c, on) { if (on === undefined) on = !classes.has(c); if (on) classes.add(c); else classes.delete(c); }
+    },
+    listeners: {},
+    addEventListener: function (type, fn) { this.listeners[type] = fn; },
+    querySelector: function () { return null; },
+    getAttribute: function (k) { return attrs[k]; },
+    setAttribute: function (k, v) { attrs[k] = v; },
+    getBoundingClientRect: function () { return { left: 0, top: 0, width: 960, height: 600 }; },
+    getContext: function () {
+      return new Proxy({}, {
+        get: function (target, prop) {
+          if (prop in target) return target[prop];
+          if (prop === 'createLinearGradient') return function () { return { addColorStop: function () {} }; };
+          return function () {};
+        },
+        set: function (target, prop, v) { target[prop] = v; return true; }
+      });
+    }
+  };
+}
+
+function param() {
+  return { value: 0, setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} };
+}
+function audioNode() {
+  return { connect: function () {}, frequency: param(), gain: param(), start: function () {}, stop: function () {} };
+}
+
+function boot() {
+  var perf = { now: 0 };
+  var ctxRef = {};
+  function FakeAudioContext() {
+    ctxRef.ctx = this;
+    this.currentTime = 0;
+    this.state = 'running';
+    this.sampleRate = 8000;
+    this.outputLatency = LATENCY;
+    this.destination = audioNode();
+    this.createGain = audioNode;
+    this.createDynamicsCompressor = audioNode;
+    this.createBiquadFilter = audioNode;
+    this.createOscillator = audioNode;
+    this.createBufferSource = audioNode;
+    this.createBuffer = function (c, len) { return { getChannelData: function () { return new Float32Array(len); } }; };
+    this.suspend = function () { this.state = 'suspended'; };
+    this.resume = function () { this.state = 'running'; };
+  }
+  var els = {};
+  var pads = [fakeElement('padL'), fakeElement('padR')];
+  pads[0].setAttribute('data-lane', 'L');
+  pads[1].setAttribute('data-lane', 'R');
+  var store = {};
+  var sandbox = {
+    performance: { now: function () { return perf.now; } },
+    AudioContext: FakeAudioContext,
+    setInterval: function () { return 1; },
+    clearInterval: function () {},
+    requestAnimationFrame: function (fn) { sandbox.__frame = fn; },
+    localStorage: {
+      getItem: function (k) { return k in store ? store[k] : null; },
+      setItem: function (k, v) { store[k] = String(v); }
+    },
+    document: {
+      hidden: false,
+      getElementById: function (id) { return els[id] || (els[id] = fakeElement(id)); },
+      querySelectorAll: function () { return pads; },
+      addEventListener: function () {}
+    },
+    addEventListener: function (type, fn) { sandbox['on_' + type] = fn; }
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  ['rhythm.js', 'combat.js', 'audio.js', 'game.js'].forEach(function (f) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../js', f), 'utf8'), sandbox, { filename: f });
+  });
+
+  var api = sandbox.PulseParade;
+  var h = {
+    api: api,
+    game: api.game,
+    els: els,
+    store: store,
+    sandbox: sandbox,
+    ctx: function () { return ctxRef.ctx; },
+    // Advance both clocks so the audible time is `t`, then run one frame.
+    advanceTo: function (t) {
+      var ctx = ctxRef.ctx;
+      var target = t + LATENCY;
+      if (target > ctx.currentTime) {
+        perf.now += (target - ctx.currentTime) * 1000;
+        ctx.currentTime = target;
+      }
+      sandbox.__frame();
+    },
+    wait: function (sec) {
+      var ctx = ctxRef.ctx;
+      var steps = Math.ceil(sec / 0.05);
+      for (var i = 0; i < steps; i++) h.advanceTo(ctx.currentTime - LATENCY + 0.05);
+    },
+    press: function (lane) { api.onPress(lane, perf.now); },
+    key: function (k) { sandbox.on_keydown({ key: k, timeStamp: perf.now, repeat: false, preventDefault: function () {} }); },
+    // Play the current phrase, hitting each note `err` seconds late (null = never press).
+    playPhrase: function (err) {
+      var notes = h.game.phrase.notes.slice().sort(function (a, b) { return a.time - b.time; });
+      notes.forEach(function (n) {
+        if (n.judged) return;
+        if (err === null) return;
+        h.advanceTo(n.time + err);
+        if (!n.judged) h.press(n.lane);
+      });
+      var end = h.game.phrase ? h.game.phrase.end : 0;
+      h.advanceTo(end + 0.5);
+      // let delayed steps run
+      for (var i = 0; i < 40 && h.game.mode === 'between'; i++) h.wait(0.05);
+      return notes;
+    }
+  };
+  return h;
+}
+
+module.exports = { boot: boot, LATENCY: LATENCY };

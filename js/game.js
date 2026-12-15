@@ -1,0 +1,994 @@
+/*
+ * Pulse Parade: screens, input, battle flow and drawing.
+ * Rules live in combat.js, timing in rhythm.js, sound in audio.js.
+ */
+(function () {
+  'use strict';
+
+  var R = window.Rhythm;
+  var C = window.Combat;
+
+  // ---- Layout and look --------------------------------------------------------
+  var W = 960, H = 600;
+  var HIT_X = 150;              // where notes should be hit
+  var SPAWN_X = 930;            // where notes appear
+  var APPROACH = 1.6;           // seconds a note takes to cross the highway
+  var SPEED = (SPAWN_X - HIT_X) / APPROACH;
+  var HIGHWAY = { top: 392, bottom: 548, left: 20, right: 940 };
+  var LANE_Y = { L: 432, R: 508 };
+  var LANE_KEY = { L: 'F', R: 'J' };
+  var LANE_COLOR = { L: '#ffb347', R: '#6ec6ff' };
+  var GRADE_TEXT = { perfect: 'PERFECT!', great: 'GREAT', good: 'GOOD', miss: 'MISS' };
+  var GRADE_COLOR = { perfect: '#ffe066', great: '#7ee081', good: '#7ec8ff', miss: '#ff6b6b' };
+  var KEY_LANES = { f: 'L', d: 'L', j: 'R', k: 'R' };
+  var SETTINGS_KEY = 'pulseParade.settings.v1';
+  var GROUND_Y = 290;
+
+  var canvas = document.getElementById('stage');
+  var g = canvas.getContext('2d');
+  var menuEl = document.getElementById('menu');
+  var screenEl = document.getElementById('screen');
+  var hintsEl = document.getElementById('hints');
+  var hintsBtn = document.getElementById('hints-btn');
+  var padEls = document.querySelectorAll('.pad');
+
+  var music = new window.Music();
+  var settings = loadSettings();
+  music.setVolume(settings.volume);
+
+  var game = {
+    mode: 'title',       // title | calibrate | choose | phrase | between | waveclear | victory | defeat
+    paused: false,
+    state: null,         // Combat state
+    heroId: null,        // hero picked in the menu
+    targetUid: null,     // enemy picked as target
+    phrase: null,        // { notes, kind, end }
+    next: null,          // { at, fn } delayed step between phrases
+    floaters: [],
+    judgement: null,
+    banner: null,
+    anims: {},           // per combatant: { bump, flash, ko } (performance.now() ms)
+    padLit: { L: 0, R: 0 },
+    calib: null
+  };
+
+  // ---- Settings -----------------------------------------------------------------
+
+  function loadSettings() {
+    var s = { offsetMs: 0, volume: 0.8, hints: true };
+    try {
+      var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+      if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
+    } catch (e) { /* storage blocked: use defaults */ }
+    return s;
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
+  }
+
+  function settingsHtml() {
+    return '<div class="settings">' +
+      '<label for="offset">Timing offset</label>' +
+      '<input id="offset" type="range" min="-200" max="200" step="5" value="' + settings.offsetMs + '">' +
+      '<span id="offset-val">' + offsetLabel() + '</span>' +
+      '<label for="volume">Volume</label>' +
+      '<input id="volume" type="range" min="0" max="1" step="0.05" value="' + settings.volume + '">' +
+      '<span id="volume-val">' + Math.round(settings.volume * 100) + '%</span>' +
+      '</div>';
+  }
+
+  function offsetLabel() {
+    var v = settings.offsetMs;
+    return (v > 0 ? '+' : '') + v + ' ms';
+  }
+
+  function setHints(show) {
+    settings.hints = show;
+    hintsEl.classList.toggle('hidden', !show);
+    saveSettings();
+  }
+
+  // ---- Screens --------------------------------------------------------------------
+
+  function showScreen(html) {
+    screenEl.innerHTML = html;
+    screenEl.classList.remove('hidden');
+  }
+
+  function hideScreen() {
+    screenEl.classList.add('hidden');
+    screenEl.innerHTML = '';
+  }
+
+  function showTitle() {
+    game.mode = 'title';
+    game.state = null;
+    game.phrase = null;
+    hideMenu();
+    music.stop();
+    showScreen(
+      '<h1>PULSE PARADE</h1>' +
+      '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
+      'The closer you land on the beat, the harder your heroes hit.</p>' +
+      '<div class="buttons"><button class="primary" data-action="start">Start the parade</button>' +
+      '<button data-action="calibrate">Calibrate timing</button></div>' +
+      settingsHtml() +
+      '<p style="opacity:.6;font-size:.85em">If hits feel early or late, calibrate once or move the offset.</p>'
+    );
+  }
+
+  function startGame() {
+    music.init();
+    hideScreen();
+    game.state = C.newGame();
+    game.floaters = [];
+    game.anims = {};
+    startWaveMusic();
+    showBanner('Wave 1', C.WAVES[0].enemies.length + ' foes of the Hush appear');
+    enterChoose();
+  }
+
+  function startWaveMusic() {
+    var w = C.WAVES[game.state.wave];
+    music.start(w.bpm, game.state.wave);
+  }
+
+  function showWaveClear() {
+    game.mode = 'waveclear';
+    hideMenu();
+    showScreen(
+      '<h2>Wave ' + (game.state.wave + 1) + ' cleared!</h2>' +
+      '<p>The band catches its breath: everyone heals a little, and anyone who fell gets back up.</p>' +
+      '<div class="buttons"><button class="primary" data-action="nextwave">Next wave</button></div>'
+    );
+  }
+
+  function statsHtml() {
+    var s = game.state.stats;
+    return '<div class="stats">' +
+      ['perfect', 'great', 'good', 'miss'].map(function (k) {
+        return '<div style="color:' + GRADE_COLOR[k] + '"><b>' + s[k] + '</b>' + GRADE_TEXT[k].replace('!', '') + '</div>';
+      }).join('') +
+      '<div><b>' + game.state.bestCombo + '</b>BEST COMBO</div></div>';
+  }
+
+  function showVictory() {
+    game.mode = 'victory';
+    hideMenu();
+    showScreen(
+      '<h1>THE MUSIC IS BACK!</h1>' +
+      '<p class="big">Lady Lull is silenced and the festival plays on.</p>' +
+      statsHtml() +
+      '<div class="buttons"><button class="primary" data-action="start">Play again</button>' +
+      '<button data-action="title">Title</button></div>'
+    );
+  }
+
+  function showDefeat() {
+    game.mode = 'defeat';
+    hideMenu();
+    showScreen(
+      '<h2>The parade fell silent...</h2>' +
+      '<p>The Hush won this round. Try the wave again with a fresh band.</p>' +
+      statsHtml() +
+      '<div class="buttons"><button class="primary" data-action="retry">Retry this wave</button>' +
+      '<button data-action="title">Title</button></div>'
+    );
+  }
+
+  function retryWave() {
+    var s = game.state;
+    s.heroes.forEach(function (h) { h.hp = h.maxHp; });
+    s.groove = 0;
+    s.combo = 0;
+    C.startWave(s, s.wave);
+    game.anims = {};
+    hideScreen();
+    startWaveMusic();
+    showBanner('Wave ' + (s.wave + 1), 'Again, with feeling');
+    enterChoose();
+  }
+
+  function inBattle() {
+    return game.mode === 'choose' || game.mode === 'phrase' || game.mode === 'between';
+  }
+
+  function pause() {
+    if (game.paused || !inBattle()) return;
+    game.paused = true;
+    music.suspend();
+    hideMenu();
+    showScreen(
+      '<h2>Paused</h2>' + settingsHtml() +
+      '<div class="buttons"><button class="primary" data-action="resume">Resume</button>' +
+      '<button data-action="title">Quit to title</button></div>'
+    );
+  }
+
+  function resume() {
+    if (!game.paused) return;
+    game.paused = false;
+    hideScreen();
+    music.resume();
+    if (game.mode === 'choose') renderMenu();
+  }
+
+  // ---- Calibration ------------------------------------------------------------------
+
+  function startCalibration() {
+    music.init();
+    music.stop();
+    hideMenu();
+    var spb = 0.6;
+    var t0 = music.ctx.currentTime + 1.0;
+    var clicks = [];
+    for (var i = 0; i < 12; i++) {
+      var t = t0 + i * spb;
+      music.tick(t, i < 4);
+      if (i >= 4) clicks.push(t);
+    }
+    game.mode = 'calibrate';
+    game.calib = { clicks: clicks, taps: [], t0: t0, spb: spb, end: t0 + 11 * spb + 0.6 };
+    showScreen(
+      '<h2>Calibrate timing</h2>' +
+      '<p>Listen to 4 high clicks, then tap <b>F</b>, <b>J</b> or a pad exactly on each of the next 8 clicks. Go by ear.</p>' +
+      '<p class="big" id="calib-count">Get ready...</p>' +
+      '<div class="buttons"><button data-action="title">Cancel</button></div>'
+    );
+  }
+
+  function updateCalibration(t) {
+    var c = game.calib;
+    var k = Math.floor((t - c.t0) / c.spb);
+    var label = document.getElementById('calib-count');
+    if (label) label.textContent = k < 0 ? 'Get ready...' : k < 4 ? 'Listen: ' + (k + 1) : 'Tap! ' + Math.min(8, k - 3) + ' / 8';
+    if (t > c.end) finishCalibration();
+  }
+
+  function finishCalibration() {
+    var c = game.calib;
+    game.calib = null;
+    game.mode = 'title';
+    var off = R.calibrationOffset(c.taps, c.clicks);
+    if (off === null || c.taps.length < 4) {
+      showScreen(
+        '<h2>Calibrate timing</h2><p>I didn\'t catch enough taps near the clicks. Try once more.</p>' +
+        '<div class="buttons"><button class="primary" data-action="calibrate">Try again</button>' +
+        '<button data-action="title">Back</button></div>'
+      );
+      return;
+    }
+    settings.offsetMs = Math.max(-200, Math.min(200, Math.round(off * 1000 / 5) * 5));
+    saveSettings();
+    var ms = Math.round(Math.abs(off) * 1000);
+    var how = ms < 5 ? 'right on the click' : ms + ' ms ' + (off > 0 ? 'late' : 'early');
+    showScreen(
+      '<h2>Calibrated</h2><p>Your taps land ' + how + '. The game now allows for that (offset ' + offsetLabel() + ').</p>' +
+      '<div class="buttons"><button class="primary" data-action="title">Done</button>' +
+      '<button data-action="calibrate">Try again</button></div>'
+    );
+  }
+
+  // ---- Choosing actions -------------------------------------------------------------
+
+  function enterChoose() {
+    var s = game.state;
+    game.mode = 'choose';
+    var ready = C.readyHeroes(s);
+    if (!ready.length) { startEnemyTurn(); return; }
+    var current = C.findHero(s, game.heroId);
+    if (!current || current.hp <= 0 || current.acted) game.heroId = ready[0].id;
+    fixTarget();
+    renderMenu();
+  }
+
+  function fixTarget() {
+    var e = C.findEnemy(game.state, game.targetUid);
+    if (!e || e.hp <= 0) {
+      var living = C.livingEnemies(game.state);
+      game.targetUid = living.length ? living[0].uid : null;
+    }
+  }
+
+  function skillTargetText(skill) {
+    if (skill.kind === 'heal') return 'heals the band';
+    return skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
+  }
+
+  function renderMenu() {
+    var s = game.state;
+    var heroDef = C.HEROES[game.heroId];
+    var heroes = s.heroes.map(function (h, i) {
+      var cls = h.id === game.heroId ? 'active' : (h.acted || h.hp <= 0 ? 'done' : '');
+      var note = h.hp <= 0 ? 'down' : h.acted ? 'done' : h.hp + '/' + h.maxHp;
+      return '<button class="' + cls + '" data-action="hero" data-id="' + h.id + '"' +
+        (h.acted || h.hp <= 0 ? ' disabled' : '') + '>' + (i + 1) + ' ' + h.name + '<small>' + note + '</small></button>';
+    }).join('');
+    var skills = ['attack', 'special'].map(function (key) {
+      var sk = heroDef.skills[key];
+      var usable = C.canUse(s, game.heroId, key);
+      var extra = sk.cost ? sk.cost + ' groove, ' : '';
+      return '<button data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
+        (key === 'attack' ? 'Q' : 'E') + ' &middot; ' + sk.name + '<small>' + extra + skillTargetText(sk) + '</small></button>';
+    }).join('');
+    var target = C.findEnemy(s, game.targetUid);
+    menuEl.innerHTML =
+      '<div class="heroes">' + heroes + '</div>' +
+      '<div class="skills">' + skills + '</div>' +
+      '<div class="side"><span class="target">Target: <b>' + (target ? target.name : '-') + '</b><br>&larr; &rarr; or click</span>' +
+      '<button data-action="endturn">X &middot; End turn</button></div>';
+    menuEl.classList.remove('hidden');
+  }
+
+  function hideMenu() { menuEl.classList.add('hidden'); }
+
+  function selectHero(id) {
+    var h = C.findHero(game.state, id);
+    if (!h || h.hp <= 0 || h.acted) return;
+    game.heroId = id;
+    renderMenu();
+  }
+
+  function cycleTarget(dir) {
+    var living = C.livingEnemies(game.state);
+    if (!living.length) return;
+    var idx = 0;
+    for (var i = 0; i < living.length; i++) if (living[i].uid === game.targetUid) idx = i;
+    game.targetUid = living[(idx + dir + living.length) % living.length].uid;
+    renderMenu();
+  }
+
+  function useSkill(key) {
+    var s = game.state;
+    var hero = C.HEROES[game.heroId];
+    var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid);
+    if (!pattern) {
+      if (s.groove < hero.skills[key].cost) showBanner('Not enough groove', 'Land good hits to fill the groove meter');
+      return;
+    }
+    hideMenu();
+    var sk = hero.skills[key];
+    startPhrase(pattern, 'hero', hero.name + ': ' + sk.name, 'Hit F / J on the beat');
+  }
+
+  function endTurn() {
+    game.state.heroes.forEach(function (h) { h.acted = true; });
+    hideMenu();
+    startEnemyTurn();
+  }
+
+  function startEnemyTurn() {
+    var pattern = C.buildEnemyPhrase(game.state);
+    startPhrase(pattern, 'enemy', 'The Hush strikes!', 'Hit the red notes on the beat to block');
+  }
+
+  // ---- Phrases (the rhythm part) ----------------------------------------------------
+
+  function startPhrase(pattern, kind, title, sub) {
+    var now = music.audibleTime();
+    var spb = music.secondsPerBeat();
+    // Start on a half-bar of the music, far enough ahead for notes to scroll in.
+    var start = R.nextBeatAfter(now, music.origin, music.bpm, APPROACH + 0.15, 2);
+    var notes = R.scheduleNotes(pattern, start, music.bpm);
+    music.tick(start - 2 * spb, false);
+    music.tick(start - spb, false);
+    var end = notes.reduce(function (m, n) { return Math.max(m, n.time); }, start);
+    game.phrase = { notes: notes, kind: kind, end: end };
+    game.mode = 'phrase';
+    showBanner(title, sub);
+  }
+
+  function offsetSec() { return settings.offsetMs / 1000; }
+
+  function updatePhrase() {
+    var p = game.phrase;
+    var now = music.audibleTime();
+    R.expireNotes(p.notes, now - offsetSec()).forEach(resolveNote);
+    if (R.allJudged(p.notes) && now > p.end + 0.35) endPhrase();
+  }
+
+  function onPress(lane, perfMs) {
+    if (game.paused) return;
+    game.padLit[lane] = performance.now();
+    if (!music.ctx) return;
+    music.laneHit(lane);
+    if (game.mode === 'calibrate' && game.calib) {
+      game.calib.taps.push(music.perfToContext(perfMs));
+      return;
+    }
+    if (game.mode !== 'phrase') return;
+    var t = music.perfToContext(perfMs) - offsetSec();
+    var note = R.judgePress(game.phrase.notes, lane, t);
+    if (note) resolveNote(note);
+  }
+
+  function resolveNote(note) {
+    var events = C.applyNote(game.state, note, note.grade);
+    var nowMs = performance.now();
+    game.judgement = { grade: note.grade, at: nowMs };
+    music.gradeSound(note.grade, note.kind);
+    if (note.kind === 'hit' || note.kind === 'heal') anim(note.actor).bump = nowMs;
+    if (note.kind === 'block') anim(note.attacker).bump = nowMs;
+    events.forEach(function (e) {
+      var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
+      if (!pos) return;
+      if (e.type === 'damage') {
+        anim(e.id).flash = nowMs;
+        floater(pos.x, pos.y - 60, e.amount ? '-' + e.amount : 'miss', e.amount ? '#ffffff' : '#ff6b6b');
+      } else if (e.type === 'heal') {
+        if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081');
+      } else if (e.type === 'block') {
+        if (e.amount) { anim(e.id).flash = nowMs; floater(pos.x, pos.y - 60, '-' + e.amount, '#ff8f8f'); }
+        else floater(pos.x, pos.y - 60, 'BLOCK', '#ffe066');
+      } else if (e.type === 'ko') {
+        anim(e.id).ko = nowMs;
+      }
+    });
+  }
+
+  function endPhrase() {
+    var kind = game.phrase.kind;
+    game.phrase = null;
+    var s = game.state;
+    if (C.partyDown(s)) { later(600, showDefeat); return; }
+    if (C.waveCleared(s)) { later(600, C.isLastWave(s) ? showVictory : showWaveClear); return; }
+    if (kind === 'enemy') {
+      C.startPlayerTurn(s);
+      later(300, function () { showBanner('Your turn', 'Pick a hero and a move'); enterChoose(); });
+    } else if (C.readyHeroes(s).length) {
+      later(250, enterChoose);
+    } else {
+      later(450, startEnemyTurn);
+    }
+  }
+
+  function later(ms, fn) {
+    game.mode = 'between';
+    game.next = { at: performance.now() + ms, fn: fn };
+  }
+
+  // ---- Effects -------------------------------------------------------------------------
+
+  function anim(id) { return game.anims[id] || (game.anims[id] = { bump: 0, flash: 0, ko: 0 }); }
+
+  function floater(x, y, text, color) {
+    game.floaters.push({ x: x, y: y, text: text, color: color, at: performance.now() });
+  }
+
+  function showBanner(title, sub) {
+    game.banner = { title: title, sub: sub || '', at: performance.now() };
+  }
+
+  // ---- Positions -------------------------------------------------------------------------
+
+  function heroPos(id) {
+    var i = C.HERO_ORDER.indexOf(id);
+    if (i < 0) return null;
+    return { x: 120 + i * 120, y: GROUND_Y - (i % 2) * 18 };
+  }
+
+  function enemyPos(uid) {
+    if (!game.state) return null;
+    var list = game.state.enemies;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].uid === uid) return { x: 600 + i * 125 + (list.length < 3 ? 60 : 0), y: GROUND_Y - (i % 2) * 18 };
+    }
+    return null;
+  }
+
+  // ---- Drawing ------------------------------------------------------------------------------
+
+  function draw() {
+    var nowMs = performance.now();
+    var t = music.ctx ? music.audibleTime() : nowMs / 1000;
+    var pulse = beatPulse(t);
+
+    var bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#2b2045');
+    bg.addColorStop(0.6, '#3b2a4f');
+    bg.addColorStop(1, '#1b1426');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+    drawFestival(pulse);
+
+    if (game.state) {
+      drawTopBar();
+      game.state.heroes.forEach(function (h) { drawHero(h, nowMs, pulse); });
+      game.state.enemies.forEach(function (e) { drawEnemy(e, nowMs, t); });
+    }
+    drawHighway(t, pulse);
+    drawFloaters(nowMs);
+    drawJudgement(nowMs);
+    drawBanner(nowMs);
+  }
+
+  // 1 right on a beat, fading to 0 before the next.
+  function beatPulse(t) {
+    if (!music.playing) return 0;
+    var b = (t - music.origin) / music.secondsPerBeat();
+    if (b < 0) return 0;
+    return Math.max(0, 1 - (b - Math.floor(b)) * 3);
+  }
+
+  function drawFestival(pulse) {
+    // Lantern string across the sky, glowing on the beat.
+    g.strokeStyle = '#00000055';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, 90);
+    g.quadraticCurveTo(W / 2, 150, W, 90);
+    g.stroke();
+    var colors = ['#ffb347', '#6ec6ff', '#b57ee0', '#7ee081'];
+    for (var i = 0; i < 13; i++) {
+      var x = 40 + i * 73;
+      var y = 90 + Math.sin((x / W) * Math.PI) * 30 + 10;
+      g.fillStyle = colors[i % 4];
+      g.globalAlpha = game.state ? 0.35 + 0.5 * pulse : 0.5;
+      g.beginPath(); g.ellipse(x, y, 9, 12, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+    // Ground.
+    g.fillStyle = '#2a2138';
+    g.fillRect(0, GROUND_Y + 20, W, HIGHWAY.top - GROUND_Y - 20);
+  }
+
+  function drawTopBar() {
+    var s = game.state;
+    var w = C.WAVES[s.wave];
+    g.font = 'bold 20px Trebuchet MS, sans-serif';
+    g.textAlign = 'left';
+    g.fillStyle = '#f3eefc';
+    g.fillText('Wave ' + (s.wave + 1) + ' / ' + C.WAVES.length, 20, 34);
+    g.font = '14px Trebuchet MS, sans-serif';
+    g.fillStyle = '#c9bde6';
+    g.fillText(w.bpm + ' BPM', 20, 54);
+
+    // Groove meter.
+    var gx = 330, gy = 20, gw = 260, gh = 18;
+    g.fillStyle = '#00000066';
+    roundRect(gx, gy, gw, gh, 9); g.fill();
+    var full = s.groove / C.GROOVE_MAX;
+    var grad = g.createLinearGradient(gx, 0, gx + gw, 0);
+    grad.addColorStop(0, '#b57ee0'); grad.addColorStop(1, '#ffb347');
+    g.fillStyle = grad;
+    if (full > 0) { roundRect(gx, gy, Math.max(gh, gw * full), gh, 9); g.fill(); }
+    g.strokeStyle = '#ffffff55'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(gx + gw / 2, gy); g.lineTo(gx + gw / 2, gy + gh); g.stroke();
+    g.font = 'bold 13px Trebuchet MS, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = '#f3eefc';
+    g.fillText('GROOVE ' + s.groove + (s.groove >= 50 ? '  - special ready' : ''), gx + gw / 2, gy + 34);
+
+    if (s.combo > 1) {
+      g.textAlign = 'right';
+      g.font = 'bold 20px Trebuchet MS, sans-serif';
+      g.fillStyle = '#ffe066';
+      g.fillText('Combo x' + s.combo, W - 60, 34);
+    }
+  }
+
+  function drawHpBar(x, y, hp, max, color) {
+    var w = 80, h = 8;
+    g.fillStyle = '#00000088';
+    roundRect(x - w / 2, y, w, h, 4); g.fill();
+    if (hp > 0) {
+      g.fillStyle = color;
+      roundRect(x - w / 2, y, Math.max(h, w * hp / max), h, 4); g.fill();
+    }
+    g.font = '11px Trebuchet MS, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = '#d8cfee';
+    g.fillText(hp + ' / ' + max, x, y + 21);
+  }
+
+  function shakeOffset(a, nowMs) {
+    var since = nowMs - (a ? a.flash : 0);
+    return since < 200 ? Math.sin(since / 15) * 5 * (1 - since / 200) : 0;
+  }
+
+  function bumpOffset(a, nowMs) {
+    var since = nowMs - (a ? a.bump : 0);
+    return since < 220 ? Math.sin((since / 220) * Math.PI) * 22 : 0;
+  }
+
+  function drawHero(h, nowMs, pulse) {
+    var p = heroPos(h.id);
+    var d = C.HEROES[h.id];
+    var a = game.anims[h.id];
+    var down = h.hp <= 0;
+    var x = p.x + bumpOffset(a, nowMs) + shakeOffset(a, nowMs);
+    var y = p.y - (down ? -14 : pulse * 4);
+
+    // Selection ring.
+    if (game.mode === 'choose' && h.id === game.heroId && !game.paused) {
+      g.strokeStyle = '#ffe066';
+      g.lineWidth = 3;
+      g.beginPath(); g.ellipse(p.x, p.y + 34, 40, 10, 0, 0, Math.PI * 2); g.stroke();
+    }
+    g.fillStyle = '#00000044';
+    g.beginPath(); g.ellipse(p.x, p.y + 34, 34, 8, 0, 0, Math.PI * 2); g.fill();
+
+    g.save();
+    g.translate(x, y);
+    if (down) { g.rotate(-Math.PI / 2.4); g.globalAlpha = 0.4; }
+    else if (h.acted && game.mode === 'choose') g.globalAlpha = 0.6;
+    var flash = a && nowMs - a.flash < 120;
+
+    // Legs and body.
+    g.fillStyle = '#3a2f55';
+    g.fillRect(-14, 14, 10, 20); g.fillRect(4, 14, 10, 20);
+    g.fillStyle = flash ? '#ffffff' : d.color;
+    roundRect(-26, -26, 52, 46, 16); g.fill();
+    // Head.
+    g.fillStyle = flash ? '#ffffff' : '#f6d9b8';
+    g.beginPath(); g.arc(0, -40, 20, 0, Math.PI * 2); g.fill();
+    // Parade hat.
+    g.fillStyle = d.color;
+    g.fillRect(-14, -70, 28, 14);
+    g.fillRect(-20, -58, 40, 5);
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(0, -74, 4, 0, Math.PI * 2); g.fill();
+    // Eyes.
+    g.fillStyle = '#2b2045';
+    if (down) { g.fillRect(-9, -43, 7, 2); g.fillRect(3, -43, 7, 2); }
+    else { g.beginPath(); g.arc(-7, -42, 3, 0, Math.PI * 2); g.arc(7, -42, 3, 0, Math.PI * 2); g.fill(); }
+    drawInstrument(h.id);
+    g.restore();
+
+    g.font = 'bold 14px Trebuchet MS, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = '#f3eefc';
+    g.fillText(d.name, p.x, p.y + 60);
+    drawHpBar(p.x, p.y + 68, h.hp, h.maxHp, '#7ee081');
+  }
+
+  function drawInstrument(id) {
+    if (id === 'kettle') {
+      g.fillStyle = '#a0522d';
+      g.beginPath(); g.ellipse(22, 8, 16, 18, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#f1e3c8';
+      g.beginPath(); g.ellipse(22, -6, 16, 6, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f1e3c8'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(10, -18); g.lineTo(30, -30); g.stroke();
+    } else if (id === 'reed') {
+      g.strokeStyle = '#d9b26a'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(8, -36); g.lineTo(44, -14); g.stroke();
+      g.fillStyle = '#5b3d1b';
+      for (var i = 0; i < 3; i++) { g.beginPath(); g.arc(22 + i * 8, -27 + i * 5, 1.6, 0, Math.PI * 2); g.fill(); }
+    } else {
+      g.fillStyle = '#ffd34d';
+      g.beginPath();
+      g.moveTo(24, -24); g.quadraticCurveTo(36, -24, 38, 2); g.lineTo(10, 2); g.quadraticCurveTo(12, -24, 24, -24);
+      g.fill();
+      g.fillStyle = '#b8901f';
+      g.beginPath(); g.arc(24, 5, 4, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  function drawEnemy(e, nowMs, t) {
+    var p = enemyPos(e.uid);
+    var d = C.ENEMIES[e.type];
+    var a = game.anims[e.uid];
+    var alpha = 1;
+    if (e.hp <= 0) {
+      var since = a ? nowMs - a.ko : 1000;
+      if (since > 500) return;
+      alpha = 1 - since / 500;
+    }
+    var x = p.x - bumpOffset(a, nowMs) + shakeOffset(a, nowMs);
+    var y = p.y;
+    var s = d.size;
+    var flash = a && nowMs - a.flash < 120;
+    var body = flash ? '#ffffff' : d.color;
+
+    g.fillStyle = '#00000044';
+    g.beginPath(); g.ellipse(p.x, p.y + 34, 34 * s, 8, 0, 0, Math.PI * 2); g.fill();
+
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    var bob = Math.sin(t * 3 + p.x) * 3;
+    g.fillStyle = body;
+    if (e.type === 'moth') {
+      var flap = Math.abs(Math.sin(t * 9)) * 0.6 + 0.4;
+      g.globalAlpha = alpha * 0.6;
+      g.beginPath(); g.ellipse(-22, -10 + bob, 22 * flap, 30, -0.4, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(22, -10 + bob, 22 * flap, 30, 0.4, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = alpha;
+      g.beginPath(); g.ellipse(0, -4 + bob, 16, 28, 0, 0, Math.PI * 2); g.fill();
+      drawEyes(0, -14 + bob, 6);
+    } else if (e.type === 'slug') {
+      roundRect(-42, 0, 84, 32, 16); g.fill();
+      g.beginPath(); g.arc(-26, 4, 22, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = body; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(-32, -14); g.lineTo(-38, -32); g.moveTo(-20, -14); g.lineTo(-16, -32); g.stroke();
+      g.strokeStyle = '#e8f37a'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 2); g.lineTo(14, 12); g.lineTo(24, 4); g.stroke();
+      drawEyes(-26, 0, 5);
+    } else if (e.type === 'golem') {
+      roundRect(-40, -56, 80, 90, 12); g.fill();
+      g.strokeStyle = '#00000044'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(-20, -40); g.lineTo(-8, -20); g.lineTo(-18, 4); g.moveTo(22, -10); g.lineTo(10, 20); g.stroke();
+      drawEyes(0, -32, 7);
+    } else {
+      // Lady Lull: tall cloak, pale mask, crown.
+      g.beginPath(); g.moveTo(0, -60 + bob); g.lineTo(46, 34); g.lineTo(-46, 34); g.closePath(); g.fill();
+      g.fillStyle = flash ? '#ffffff' : '#e9e4f5';
+      g.beginPath(); g.ellipse(0, -62 + bob, 22, 26, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffe066';
+      g.beginPath();
+      g.moveTo(-18, -84 + bob); g.lineTo(-12, -100 + bob); g.lineTo(-4, -88 + bob); g.lineTo(0, -104 + bob);
+      g.lineTo(4, -88 + bob); g.lineTo(12, -100 + bob); g.lineTo(18, -84 + bob); g.closePath(); g.fill();
+      drawEyes(0, -64 + bob, 6);
+    }
+    g.restore();
+
+    if (e.hp > 0) {
+      if (game.mode === 'choose' && e.uid === game.targetUid && !game.paused) {
+        var ty = p.y - 96 * s - 14 + Math.sin(nowMs / 160) * 4;
+        g.fillStyle = '#ffe066';
+        g.beginPath(); g.moveTo(p.x - 10, ty); g.lineTo(p.x + 10, ty); g.lineTo(p.x, ty + 14); g.closePath(); g.fill();
+      }
+      g.font = 'bold 14px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = '#f3eefc';
+      g.fillText(e.name, p.x, p.y + 60);
+      drawHpBar(p.x, p.y + 68, e.hp, e.maxHp, '#ff6b6b');
+    }
+  }
+
+  function drawEyes(x, y, r) {
+    var keep = g.fillStyle;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(x - r * 1.3, y, r, 0, Math.PI * 2); g.arc(x + r * 1.3, y, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1b1426';
+    g.beginPath(); g.arc(x - r * 1.5, y + 1, r * 0.5, 0, Math.PI * 2); g.arc(x + r * 1.1, y + 1, r * 0.5, 0, Math.PI * 2); g.fill();
+    // A flat, quiet mouth: the Hush never sing.
+    g.strokeStyle = '#1b1426'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x - r, y + r * 2); g.lineTo(x + r, y + r * 2); g.stroke();
+    g.fillStyle = keep;
+  }
+
+  function drawHighway(t, pulse) {
+    var hw = HIGHWAY;
+    g.fillStyle = '#120e1bcc';
+    roundRect(hw.left, hw.top, hw.right - hw.left, hw.bottom - hw.top, 12); g.fill();
+
+    // Beat lines scrolling toward the hit line.
+    if (music.playing) {
+      var spb = music.secondsPerBeat();
+      var first = Math.ceil((t - 0.2 - music.origin) / spb);
+      for (var k = first; ; k++) {
+        var bt = music.origin + k * spb;
+        var x = HIT_X + (bt - t) * SPEED;
+        if (x > hw.right) break;
+        if (x < hw.left) continue;
+        g.strokeStyle = k % 4 === 0 ? '#ffffff30' : '#ffffff14';
+        g.lineWidth = k % 4 === 0 ? 2 : 1;
+        g.beginPath(); g.moveTo(x, hw.top + 8); g.lineTo(x, hw.bottom - 8); g.stroke();
+      }
+    }
+
+    ['L', 'R'].forEach(function (lane) {
+      var y = LANE_Y[lane];
+      g.strokeStyle = '#ffffff18'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(hw.left + 60, y); g.lineTo(hw.right - 10, y); g.stroke();
+      var lit = performance.now() - game.padLit[lane] < 110;
+      g.fillStyle = lit ? LANE_COLOR[lane] + '88' : '#00000055';
+      g.beginPath(); g.arc(HIT_X, y, 26 + pulse * 3, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = LANE_COLOR[lane]; g.lineWidth = 3;
+      g.beginPath(); g.arc(HIT_X, y, 26 + pulse * 3, 0, Math.PI * 2); g.stroke();
+      g.font = 'bold 22px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = LANE_COLOR[lane];
+      g.fillText(LANE_KEY[lane], hw.left + 34, y + 8);
+    });
+
+    if (game.phrase) {
+      game.phrase.notes.forEach(function (n) {
+        if (n.judged) return;
+        var x = HIT_X + (n.time - t) * SPEED;
+        if (x > hw.right + 20 || x < hw.left) return;
+        drawNote(n, x, LANE_Y[n.lane]);
+      });
+    }
+  }
+
+  function drawNote(n, x, y) {
+    var color = LANE_COLOR[n.lane];
+    g.fillStyle = color;
+    g.beginPath(); g.arc(x, y, 19, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 4;
+    if (n.kind === 'block') {
+      g.strokeStyle = '#ff5c5c';
+      g.beginPath(); g.arc(x, y, 21, 0, Math.PI * 2); g.stroke();
+      // Initial of the hero this hit is aimed at.
+      g.fillStyle = '#1b1426';
+      g.font = 'bold 16px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      var h = C.findHero(game.state, n.heroId);
+      g.fillText(h ? h.name[0] : '!', x, y + 6);
+    } else if (n.kind === 'heal') {
+      g.fillStyle = '#ffffff';
+      g.fillRect(x - 3, y - 10, 6, 20); g.fillRect(x - 10, y - 3, 20, 6);
+    } else {
+      g.strokeStyle = '#ffffffaa';
+      g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.stroke();
+    }
+  }
+
+  function drawFloaters(nowMs) {
+    game.floaters = game.floaters.filter(function (f) { return nowMs - f.at < 900; });
+    game.floaters.forEach(function (f) {
+      var k = (nowMs - f.at) / 900;
+      g.globalAlpha = 1 - k;
+      g.font = 'bold 22px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.lineWidth = 4;
+      g.strokeStyle = '#1b1426';
+      g.strokeText(f.text, f.x, f.y - k * 40);
+      g.fillStyle = f.color;
+      g.fillText(f.text, f.x, f.y - k * 40);
+    });
+    g.globalAlpha = 1;
+  }
+
+  function drawJudgement(nowMs) {
+    var j = game.judgement;
+    if (!j || nowMs - j.at > 500) return;
+    var k = (nowMs - j.at) / 500;
+    g.globalAlpha = 1 - k;
+    g.font = 'bold ' + Math.round(30 + (1 - k) * 8) + 'px Trebuchet MS, sans-serif';
+    g.textAlign = 'left';
+    g.fillStyle = GRADE_COLOR[j.grade];
+    g.fillText(GRADE_TEXT[j.grade], HIT_X + 45, HIGHWAY.top - 10);
+    g.globalAlpha = 1;
+  }
+
+  function drawBanner(nowMs) {
+    var b = game.banner;
+    if (!b || nowMs - b.at > 1800) return;
+    var k = (nowMs - b.at) / 1800;
+    g.globalAlpha = k < 0.8 ? 1 : (1 - k) * 5;
+    g.fillStyle = '#120e1bcc';
+    roundRect(W / 2 - 230, 150, 460, 70, 14); g.fill();
+    g.textAlign = 'center';
+    g.fillStyle = '#ffe066';
+    g.font = 'bold 26px Trebuchet MS, sans-serif';
+    g.fillText(b.title, W / 2, 182);
+    g.fillStyle = '#e6dcff';
+    g.font = '15px Trebuchet MS, sans-serif';
+    g.fillText(b.sub, W / 2, 206);
+    g.globalAlpha = 1;
+  }
+
+  function roundRect(x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // ---- Main loop -------------------------------------------------------------------------
+
+  function frame() {
+    if (!game.paused) {
+      if (game.mode === 'phrase') updatePhrase();
+      else if (game.mode === 'calibrate' && game.calib) updateCalibration(music.audibleTime());
+      else if (game.mode === 'between' && game.next && performance.now() >= game.next.at) {
+        var fn = game.next.fn;
+        game.next = null;
+        fn();
+      }
+    }
+    padEls.forEach(function (el) {
+      el.classList.toggle('lit', performance.now() - game.padLit[el.getAttribute('data-lane')] < 110);
+    });
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  // ---- Input -------------------------------------------------------------------------------
+
+  var actions = {
+    start: startGame,
+    calibrate: startCalibration,
+    title: function () { game.paused = false; music.resume(); showTitle(); },
+    resume: resume,
+    nextwave: function () {
+      C.nextWave(game.state);
+      hideScreen();
+      startWaveMusic();
+      showBanner('Wave ' + (game.state.wave + 1), C.isLastWave(game.state) ? 'Lady Lull herself!' : 'More of the Hush');
+      enterChoose();
+    },
+    retry: retryWave,
+    hero: function (el) { selectHero(el.getAttribute('data-id')); },
+    skill: function (el) { useSkill(el.getAttribute('data-skill')); },
+    endturn: endTurn
+  };
+
+  function onActionClick(e) {
+    var el = e.target.closest('[data-action]');
+    if (!el || el.disabled) return;
+    var fn = actions[el.getAttribute('data-action')];
+    if (fn) fn(el);
+  }
+
+  screenEl.addEventListener('click', onActionClick);
+  menuEl.addEventListener('click', onActionClick);
+
+  screenEl.addEventListener('input', function (e) {
+    if (e.target.id === 'offset') {
+      settings.offsetMs = parseInt(e.target.value, 10);
+      document.getElementById('offset-val').textContent = offsetLabel();
+    } else if (e.target.id === 'volume') {
+      settings.volume = parseFloat(e.target.value);
+      music.setVolume(settings.volume);
+      document.getElementById('volume-val').textContent = Math.round(settings.volume * 100) + '%';
+    }
+    saveSettings();
+  });
+
+  hintsBtn.addEventListener('click', function () { setHints(hintsEl.classList.contains('hidden')); });
+
+  padEls.forEach(function (el) {
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      onPress(el.getAttribute('data-lane'), e.timeStamp);
+    });
+  });
+
+  // Click an enemy to target it, or a hero to pick them.
+  canvas.addEventListener('pointerdown', function (e) {
+    if (game.mode !== 'choose' || game.paused) return;
+    var r = canvas.getBoundingClientRect();
+    var x = (e.clientX - r.left) * W / r.width;
+    var y = (e.clientY - r.top) * H / r.height;
+    var hit = null;
+    C.livingEnemies(game.state).forEach(function (en) {
+      var p = enemyPos(en.uid);
+      if (Math.abs(x - p.x) < 55 && y > p.y - 110 && y < p.y + 80) hit = en.uid;
+    });
+    if (hit) { game.targetUid = hit; renderMenu(); return; }
+    game.state.heroes.forEach(function (h) {
+      var p = heroPos(h.id);
+      if (Math.abs(x - p.x) < 50 && y > p.y - 80 && y < p.y + 80) selectHero(h.id);
+    });
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key.toLowerCase();
+    if (KEY_LANES[k]) { e.preventDefault(); onPress(KEY_LANES[k], e.timeStamp); return; }
+    if (k === 'h') { setHints(hintsEl.classList.contains('hidden')); return; }
+    if (k === 'escape' || k === 'p') { if (game.paused) resume(); else pause(); return; }
+    if (k === 'enter' && !screenEl.classList.contains('hidden')) {
+      var primary = screenEl.querySelector('button.primary');
+      if (primary) { e.preventDefault(); primary.click(); }
+      return;
+    }
+    if (game.mode !== 'choose' || game.paused) return;
+    if (k === '1' || k === '2' || k === '3') selectHero(C.HERO_ORDER[parseInt(k, 10) - 1]);
+    else if (k === 'q') useSkill('attack');
+    else if (k === 'e') useSkill('special');
+    else if (k === 'arrowleft') { e.preventDefault(); cycleTarget(-1); }
+    else if (k === 'arrowright') { e.preventDefault(); cycleTarget(1); }
+    else if (k === 'x') endTurn();
+  });
+
+  document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
+
+  // ---- Boot ---------------------------------------------------------------------------------
+
+  setHints(settings.hints);
+  showTitle();
+  requestAnimationFrame(frame);
+
+  // Exposed for the smoke test and for poking around in the console.
+  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress };
+})();
