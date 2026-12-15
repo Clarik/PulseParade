@@ -15,7 +15,7 @@
   // How much of a skill's power lands for each grade.
   var HIT_MULT = { perfect: 1.5, great: 1.2, good: 0.8, miss: 0 };
   // How much of an enemy hit you still take after a block.
-  var BLOCK_TAKEN = { perfect: 0, great: 0.25, good: 0.5, miss: 1 };
+  var BLOCK_TAKEN = { perfect: 0, great: 0.25, good: 0.6, miss: 1 };
   // Groove meter gain per graded note.
   var GROOVE_GAIN = { perfect: 6, great: 4, good: 2, miss: 0 };
   var GROOVE_MAX = 100;
@@ -58,10 +58,10 @@
   var HERO_ORDER = ['kettle', 'reed', 'chime'];
 
   var ENEMIES = {
-    moth: { name: 'Mumblemoth', maxHp: 45, hits: 1, damage: 10, color: '#7d8bb0', size: 0.8 },
-    slug: { name: 'Static Slug', maxHp: 70, hits: 2, damage: 7, color: '#8fae5a', size: 0.9 },
-    golem: { name: 'Mute Golem', maxHp: 140, hits: 1, damage: 18, color: '#8a8378', size: 1.2 },
-    lull: { name: 'Lady Lull', maxHp: 320, hits: 3, damage: 11, color: '#5b4a8a', size: 1.4, boss: true }
+    moth: { name: 'Mumblemoth', maxHp: 90, hits: 1, damage: 22, color: '#7d8bb0', size: 0.8 },
+    slug: { name: 'Static Slug', maxHp: 140, hits: 2, damage: 16, color: '#8fae5a', size: 0.9 },
+    golem: { name: 'Mute Golem', maxHp: 280, hits: 1, damage: 38, color: '#8a8378', size: 1.2 },
+    lull: { name: 'Lady Lull', maxHp: 650, hits: 3, damage: 24, color: '#5b4a8a', size: 1.4, boss: true }
   };
 
   var WAVES = [

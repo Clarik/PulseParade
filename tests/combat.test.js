@@ -21,7 +21,7 @@ test('combo bonus adds 3% per note and caps at +30%', function () {
 test('blockedDamage: Perfect block takes nothing, Miss takes all', function () {
   assert.equal(C.blockedDamage(20, 'perfect'), 0);
   assert.equal(C.blockedDamage(20, 'great'), 5);
-  assert.equal(C.blockedDamage(20, 'good'), 10);
+  assert.equal(C.blockedDamage(20, 'good'), 12);
   assert.equal(C.blockedDamage(20, 'miss'), 20);
 });
 
@@ -51,16 +51,17 @@ test('specials need groove; attacks mark the hero as acted', function () {
 test('a perfect Thump on a moth: damage grows with combo and KOs it', function () {
   var s = C.newGame(1);
   var moth = s.enemies[0];
+  moth.hp = 40; // already worn down
   var notes = C.beginHeroAction(s, 'kettle', 'attack', moth.uid);
   var dealt = [];
   notes.forEach(function (n) {
     C.applyNote(s, n, 'perfect').forEach(function (e) { if (e.type === 'damage') dealt.push(e.amount); });
   });
-  // 15, 15*1.03, 15*1.06 -> 15, 15, 16: the third is capped at the moth's last 15 HP,
+  // 15, 15*1.03, 15*1.06 -> 15, 15, 16: the third is capped at the moth's last 10 HP,
   // and the fourth note (15*1.09 -> 16) moves on to the second moth.
-  assert.deepEqual(dealt, [15, 15, 15, 16]);
+  assert.deepEqual(dealt, [15, 15, 10, 16]);
   assert.equal(moth.hp, 0);
-  assert.equal(s.enemies[1].hp, 45 - 16);
+  assert.equal(s.enemies[1].hp, 90 - 16);
   assert.equal(s.combo, 4);
   assert.equal(s.groove, 24);
 });
@@ -80,7 +81,7 @@ test('a hit aimed at a fallen enemy moves to the next living one', function () {
   var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
   var ev = C.applyNote(s, notes[0], 'good');
   assert.equal(ev[0].id, s.enemies[1].uid);
-  assert.equal(s.enemies[1].hp, 45 - 8);
+  assert.equal(s.enemies[1].hp, 90 - 8);
 });
 
 test('Gust Trill hits every living enemy', function () {
@@ -118,7 +119,7 @@ test('blocking reduces damage and can knock a hero out', function () {
   var notes = C.buildEnemyPhrase(s);
   var hero = C.findHero(s, notes[0].heroId);
   C.applyNote(s, notes[0], 'great');
-  assert.equal(hero.hp, hero.maxHp - 3); // 10 * 0.25 = 2.5 -> 3
+  assert.equal(hero.hp, hero.maxHp - 6); // 22 * 0.25 = 5.5 -> 6
   hero.hp = 5;
   var ev = C.applyNote(s, Object.assign({}, notes[0], { heroId: hero.id }), 'miss');
   assert.equal(hero.hp, 0);
