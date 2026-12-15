@@ -62,32 +62,178 @@ test('every hero and enemy has an element, and each element has at least two her
 test('hero hits: strong element x1.5, weak x0.75, with the edge on the event', function () {
   var s = C.newGame(1); // kettle (Boom), reed (Breeze), chime (Twang) vs two Breeze moths
   var moth = s.enemies[0];
-  var ev = C.applyNote(s, C.beginHeroAction(s, 'chime', 'attack', moth.uid)[0], 'perfect');
+  var ev = C.applyNote(s, C.beginHeroAction(s, 'chime', 'basic', moth.uid)[0], 'perfect');
   assert.equal(ev[0].amount, 16); // 7 * 1.5 * 1.5 = 15.75 -> 16
   assert.equal(ev[0].edge, 'strong');
   s.combo = 0;
-  ev = C.applyNote(s, C.beginHeroAction(s, 'kettle', 'attack', moth.uid)[0], 'perfect');
+  ev = C.applyNote(s, C.beginHeroAction(s, 'kettle', 'basic', moth.uid)[0], 'perfect');
   assert.equal(ev[0].amount, 11); // 10 * 1.5 * 0.75 = 11.25 -> 11
   assert.equal(ev[0].edge, 'weak');
   s.combo = 0;
-  ev = C.applyNote(s, C.beginHeroAction(s, 'reed', 'attack', null)[0], 'perfect');
+  ev = C.applyNote(s, C.beginHeroAction(s, 'reed', 'basic', null)[0], 'perfect');
   assert.equal(ev[0].edge, null); // Breeze on Breeze
-  assert.equal(C.applyNote(s, C.beginHeroAction(C.newGame(1), 'chime', 'attack', moth.uid)[0], 'miss')[0].edge, null);
+  assert.equal(C.applyNote(s, C.beginHeroAction(C.newGame(1), 'chime', 'basic', moth.uid)[0], 'miss')[0].edge, null);
 });
 
 test('enemy hits use elements too', function () {
   var s = C.newGame(1);
   var moth = s.enemies[0];
-  function hit(heroId) { return { kind: 'block', attacker: moth.uid, heroId: heroId, raw: 10 }; }
+  function hit(heroId) { return { kind: 'block', attacker: moth.uid, heroId: heroId, raw: 13 }; }
   var ev = C.applyNote(s, hit('kettle'), 'miss'); // Breeze beats Boom
-  assert.equal(ev[0].amount, 15);
+  assert.equal(ev[0].amount, 20); // 13 * 1.5 = 19.5 -> 20
   assert.equal(ev[0].edge, 'strong');
   ev = C.applyNote(s, hit('chime'), 'miss'); // Twang beats Breeze
-  assert.equal(ev[0].amount, 8); // 7.5 -> 8
+  assert.equal(ev[0].amount, 10); // 9.75 -> 10
   assert.equal(ev[0].edge, 'weak');
   ev = C.applyNote(s, hit('reed'), 'perfect');
   assert.equal(ev[0].amount, 0);
   assert.equal(ev[0].edge, null);
+});
+
+test('newGame builds three heroes, the first wave and starting Sparks', function () {
+  var s = C.newGame(1);
+  assert.deepEqual(s.heroes.map(function (h) { return h.id; }), ['kettle', 'reed', 'chime']);
+  assert.equal(s.enemies.length, C.WAVES[0].enemies.length);
+  assert.equal(s.sparks, C.SPARK_START);
+});
+
+test('Sparks earned: 1 at 25% of notes landed, 2 at 75%', function () {
+  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'good' : 'miss'); return a; }
+  assert.deepEqual([0, 1, 2, 3, 4].map(function (h) { return C.sparksEarned(2, g(h, 4)); }), [0, 1, 1, 2, 2]);
+  assert.deepEqual([1, 2, 3, 4].map(function (h) { return C.sparksEarned(2, g(h, 5)); }), [0, 1, 1, 2]);
+  assert.equal(C.sparksEarned(0, g(4, 4)), 0);
+});
+
+test('every hero has 4 skills: free basic, Skill 1 for 1, Skill 2 for 2, ult for 4', function () {
+  C.ROSTER.forEach(function (id) {
+    var h = C.HEROES[id];
+    assert.deepEqual(Object.keys(h.skills), C.SKILL_KEYS, id);
+    assert.equal(h.skills.basic.cost, 0);
+    assert.equal(h.skills.skill1.cost, 1);
+    assert.equal(h.skills.skill2.cost, 2);
+    assert.equal(h.skills.ult.cost, 4);
+    assert.equal(h.skills.basic.gain, 2);
+    assert.equal(h.skills.skill1.gain, 2);
+    assert.equal(h.skills.skill2.gain, 0);
+    assert.equal(h.skills.ult.gain, 0);
+    C.SKILL_KEYS.forEach(function (k) {
+      var sk = h.skills[k];
+      assert.ok(sk.pattern.length >= 2, id + ' ' + k);
+      sk.pattern.forEach(function (p) { assert.ok(p.lane === 'L' || p.lane === 'R'); });
+    });
+  });
+});
+
+test('skills spend Sparks; Basic and Skill 1 earn them back, capped at 6', function () {
+  var s = C.newGame(1);
+  assert.equal(C.canUse(s, 'kettle', 'ult'), false);
+  assert.equal(C.canUse(s, 'kettle', 'skill2'), true);
+  var notes = C.beginHeroAction(s, 'kettle', 'skill1', null);
+  assert.equal(s.sparks, 1);
+  assert.equal(C.findHero(s, 'kettle').acted, true);
+  assert.equal(C.beginHeroAction(s, 'kettle', 'basic', s.enemies[0].uid), null);
+  notes.forEach(function (n) { n.grade = 'great'; });
+  var ev = C.finishHeroAction(s, notes);
+  assert.deepEqual(ev[0], { type: 'sparks', side: 'hero', id: 'kettle', amount: 2 });
+  assert.equal(s.sparks, 3); // Skill 1 nets +1
+  s.sparks = 5;
+  notes = C.beginHeroAction(s, 'reed', 'basic', null);
+  notes.forEach(function (n) { n.grade = 'perfect'; });
+  assert.equal(C.finishHeroAction(s, notes)[0].amount, 1);
+  assert.equal(s.sparks, C.SPARK_MAX);
+  s.sparks = 4;
+  C.beginHeroAction(s, 'chime', 'ult', null);
+  assert.equal(s.sparks, 0);
+});
+
+test('a perfect Ding on a moth: damage grows with combo and KOs it', function () {
+  var s = C.newGame(1);
+  var moth = s.enemies[0];
+  moth.hp = 40; // already worn down
+  var notes = C.beginHeroAction(s, 'chime', 'basic', moth.uid);
+  var dealt = [];
+  notes.forEach(function (n) {
+    C.applyNote(s, n, 'perfect').forEach(function (e) { if (e.type === 'damage') dealt.push(e.amount); });
+  });
+  // 15.75, *1.03, *1.06 -> 16, 16, 17: the third is capped at the moth's last 8 HP,
+  // and the fourth note (15.75 * 1.09 -> 17) moves on to the second moth.
+  assert.deepEqual(dealt, [16, 16, 8, 17]);
+  assert.equal(moth.hp, 0);
+  assert.equal(s.enemies[1].hp, 115 - 17);
+  assert.equal(s.combo, 4);
+});
+
+test('a missed note breaks the combo and deals nothing', function () {
+  var s = C.newGame(1);
+  var notes = C.beginHeroAction(s, 'kettle', 'basic', s.enemies[0].uid);
+  C.applyNote(s, notes[0], 'great');
+  var ev = C.applyNote(s, notes[1], 'miss');
+  assert.equal(s.combo, 0);
+  assert.equal(ev[0].amount, 0);
+});
+
+test('a hit aimed at a fallen enemy moves to the next living one', function () {
+  var s = C.newGame(1);
+  s.enemies[0].hp = 0;
+  var notes = C.beginHeroAction(s, 'kettle', 'basic', s.enemies[0].uid);
+  var ev = C.applyNote(s, notes[0], 'good');
+  assert.equal(ev[0].id, s.enemies[1].uid);
+  assert.equal(s.enemies[1].hp, 115 - 6); // 10 * 0.8 * 0.75
+});
+
+test('Gust Trill hits every living enemy', function () {
+  var s = C.newGame(1);
+  var notes = C.beginHeroAction(s, 'reed', 'basic', null);
+  var ev = C.applyNote(s, notes[0], 'perfect');
+  assert.equal(ev.filter(function (e) { return e.type === 'damage'; }).length, 2);
+});
+
+test('Soothing Peal heals living heroes up to their max, and never a downed one', function () {
+  var s = C.newGame(1);
+  s.heroes[0].hp = 0; s.heroes[1].hp = 90; s.heroes[2].hp = 50;
+  var notes = C.beginHeroAction(s, 'chime', 'skill2', null);
+  C.applyNote(s, notes[0], 'perfect');
+  assert.equal(s.heroes[0].hp, 0);
+  assert.equal(s.heroes[1].hp, 95); // capped at max 95
+  assert.equal(s.heroes[2].hp, 59);
+});
+
+test('Sanctuary Bells revives every downed hero', function () {
+  var s = C.newGame(1);
+  s.sparks = 4;
+  s.heroes[0].hp = 0; s.heroes[1].hp = 0;
+  var notes = C.beginHeroAction(s, 'chime', 'ult', null);
+  var ev = C.applyNote(s, notes[0], 'great');
+  assert.equal(ev.filter(function (e) { return e.type === 'revive'; }).length, 2);
+  assert.equal(s.heroes[0].hp, 24);
+  assert.equal(s.heroes[1].hp, 19);
+});
+
+test('Mirror Shake shields hit back at the attacker', function () {
+  var s = C.newGame(1, ['tamba', 'reed', 'chime']);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'tamba', 'ult', null);
+  notes.forEach(function (n) { C.applyNote(s, n, 'perfect'); });
+  var tamba = C.findHero(s, 'tamba');
+  assert.equal(tamba.reflect, true);
+  var moth = s.enemies[0];
+  var ev = C.applyNote(s, { kind: 'block', attacker: moth.uid, heroId: 'tamba', raw: 13 }, 'miss');
+  assert.equal(ev[0].soaked, 20);
+  var back = ev.filter(function (e) { return e.type === 'damage'; })[0];
+  assert.equal(back.id, moth.uid);
+  assert.equal(moth.hp, 115 - 20);
+  C.startPlayerTurn(s);
+  assert.equal(tamba.reflect, false);
+});
+
+test('Sonic Boom stuns every enemy when all notes are Great or better', function () {
+  var s = C.newGame(1, ['mira', 'reed', 'chime']);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'mira', 'ult', null);
+  notes.forEach(function (n) { n.grade = 'great'; });
+  var ev = C.finishHeroAction(s, notes);
+  assert.equal(ev.filter(function (e) { return e.type === 'stun'; }).length, 2);
+  assert.equal(C.buildEnemyPhrase(s).length, 0);
 });
 
 test('Lady Lull shifts element after each attack', function () {
@@ -108,77 +254,6 @@ test('Lady Lull shifts element after each attack', function () {
   C.buildEnemyPhrase(s);
   C.startPlayerTurn(s);
   assert.equal(lull.element, 'boom');
-});
-
-test('newGame builds three heroes and the first wave', function () {
-  var s = C.newGame(1);
-  assert.deepEqual(s.heroes.map(function (h) { return h.id; }), ['kettle', 'reed', 'chime']);
-  assert.equal(s.enemies.length, C.WAVES[0].enemies.length);
-  assert.equal(s.groove, 0);
-});
-
-test('specials need groove; attacks mark the hero as acted', function () {
-  var s = C.newGame(1);
-  assert.equal(C.canUse(s, 'kettle', 'special'), false);
-  s.groove = 60;
-  var notes = C.beginHeroAction(s, 'kettle', 'special', s.enemies[0].uid);
-  assert.equal(notes.length, C.HEROES.kettle.skills.special.pattern.length);
-  assert.equal(s.groove, 10);
-  assert.equal(C.findHero(s, 'kettle').acted, true);
-  assert.equal(C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid), null);
-});
-
-test('a perfect Ding on a moth: damage grows with combo and KOs it', function () {
-  var s = C.newGame(1);
-  var moth = s.enemies[0];
-  moth.hp = 40; // already worn down
-  var notes = C.beginHeroAction(s, 'chime', 'attack', moth.uid);
-  var dealt = [];
-  notes.forEach(function (n) {
-    C.applyNote(s, n, 'perfect').forEach(function (e) { if (e.type === 'damage') dealt.push(e.amount); });
-  });
-  // Twang on Breeze is strong: 15.75, *1.03, *1.06 -> 16, 16, 17: the third is
-  // capped at the moth's last 8 HP, and the fourth (15.75 * 1.09 -> 17) moves on.
-  assert.deepEqual(dealt, [16, 16, 8, 17]);
-  assert.equal(moth.hp, 0);
-  assert.equal(s.enemies[1].hp, 90 - 17);
-  assert.equal(s.combo, 4);
-  assert.equal(s.groove, 24);
-});
-
-test('a missed note breaks the combo and deals nothing', function () {
-  var s = C.newGame(1);
-  var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
-  C.applyNote(s, notes[0], 'great');
-  var ev = C.applyNote(s, notes[1], 'miss');
-  assert.equal(s.combo, 0);
-  assert.equal(ev[0].amount, 0);
-});
-
-test('a hit aimed at a fallen enemy moves to the next living one', function () {
-  var s = C.newGame(1);
-  s.enemies[0].hp = 0;
-  var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
-  var ev = C.applyNote(s, notes[0], 'good');
-  assert.equal(ev[0].id, s.enemies[1].uid);
-  assert.equal(s.enemies[1].hp, 90 - 6); // 10 * 0.8 * 0.75 (Boom on Breeze is weak)
-});
-
-test('Gust Trill hits every living enemy', function () {
-  var s = C.newGame(1);
-  var notes = C.beginHeroAction(s, 'reed', 'attack', null);
-  var ev = C.applyNote(s, notes[0], 'perfect');
-  assert.equal(ev.filter(function (e) { return e.type === 'damage'; }).length, 2);
-});
-
-test('Soothing Peal heals living heroes up to their max', function () {
-  var s = C.newGame(1);
-  s.groove = 50;
-  s.heroes[0].hp = 100; s.heroes[1].hp = 90;
-  var notes = C.beginHeroAction(s, 'chime', 'special', null);
-  C.applyNote(s, notes[0], 'perfect');
-  assert.equal(s.heroes[0].hp, 109);
-  assert.equal(s.heroes[1].hp, 95); // capped at max 95
 });
 
 test('enemy phrase: each enemy plays its own pattern, one after another', function () {
@@ -229,7 +304,7 @@ test('blocking reduces damage and can knock a hero out', function () {
   var hero = C.findHero(s, notes[0].heroId);
   C.applyNote(s, notes[0], 'great');
   var mult = C.elementMult('breeze', C.HEROES[hero.id].element);
-  assert.equal(hero.hp, hero.maxHp - C.blockedDamage(10 * mult, 'great'));
+  assert.equal(hero.hp, hero.maxHp - C.blockedDamage(13 * mult, 'great'));
   hero.hp = 5;
   var ev = C.applyNote(s, Object.assign({}, notes[0], { heroId: hero.id }), 'miss');
   assert.equal(hero.hp, 0);
@@ -244,10 +319,9 @@ test('decoys: leaving one alone dodges, pressing it hurts in full', function () 
   var ev = C.applyNote(s, decoy, 'perfect');
   assert.equal(ev[0].type, 'dodge');
   assert.equal(hero.hp, hero.maxHp);
-  assert.equal(s.groove, 0); // no groove for dodging
   ev = C.applyNote(s, decoy, 'miss');
   assert.equal(ev[0].fooled, true);
-  assert.equal(hero.hp, hero.maxHp - Math.round(19 * C.elementMult('twang', C.HEROES[hero.id].element)));
+  assert.equal(hero.hp, hero.maxHp - Math.round(25 * C.elementMult('twang', C.HEROES[hero.id].element)));
 });
 
 test('a dead attacker does no damage', function () {
@@ -295,22 +369,10 @@ test('choose your own party; invalid parties fall back to the default', function
   assert.equal(C.ROSTER.length, 6);
 });
 
-test('every hero has two skills with valid patterns', function () {
-  C.ROSTER.forEach(function (id) {
-    var h = C.HEROES[id];
-    ['attack', 'special'].forEach(function (k) {
-      var sk = h.skills[k];
-      assert.ok(sk.pattern.length >= 2, id + ' ' + k);
-      sk.pattern.forEach(function (p) { assert.ok(p.lane === 'L' || p.lane === 'R'); });
-    });
-  });
-});
-
 test('Crescendo grows with each hit in a row and resets on a miss', function () {
   var s = C.newGame(1, ['brio', 'tamba', 'mira']);
-  s.groove = 50;
   s.enemies[0].hp = s.enemies[0].maxHp = 9999;
-  var notes = C.beginHeroAction(s, 'brio', 'special', s.enemies[0].uid);
+  var notes = C.beginHeroAction(s, 'brio', 'skill2', s.enemies[0].uid);
   function hit(n, g) { return C.applyNote(s, n, g)[0].amount; }
   var d1 = hit(notes[0], 'perfect');
   var d2 = hit(notes[1], 'perfect');
@@ -323,35 +385,34 @@ test('Crescendo grows with each hit in a row and resets on a miss', function () 
 
 test('Long Bow uses hold notes', function () {
   var s = C.newGame(1, ['brio', 'tamba', 'mira']);
-  var notes = C.beginHeroAction(s, 'brio', 'attack', s.enemies[0].uid);
+  var notes = C.beginHeroAction(s, 'brio', 'basic', s.enemies[0].uid);
   assert.ok(notes.every(function (n) { return n.hold > 0; }));
 });
 
 test('Shake Shield soaks enemy damage, then fades next turn', function () {
   var s = C.newGame(1, ['brio', 'tamba', 'mira']);
-  s.groove = 40;
-  var notes = C.beginHeroAction(s, 'tamba', 'special', null);
+  var notes = C.beginHeroAction(s, 'tamba', 'skill2', null);
   notes.forEach(function (n) { C.applyNote(s, n, 'perfect'); });
   s.heroes.forEach(function (h) { assert.equal(h.shield, 66); }); // 6 notes * 11
   var hit = C.buildEnemyPhrase(s)[0];
   var hero = C.findHero(s, hit.heroId);
   var ev = C.applyNote(s, hit, 'miss');
-  var raw = C.blockedDamage(10 * C.elementMult('breeze', C.HEROES[hero.id].element), 'miss');
+  var raw = C.blockedDamage(13 * C.elementMult('breeze', C.HEROES[hero.id].element), 'miss');
   assert.equal(ev[0].soaked, raw);
   assert.equal(hero.hp, hero.maxHp);
   assert.equal(hero.shield, 66 - raw);
+  assert.equal(ev.length, 1); // plain shields don't hit back
   C.startPlayerTurn(s);
   assert.equal(hero.shield, 0);
 });
 
 test('Stagger Blast stuns only when every note is Great or better', function () {
   var s = C.newGame(1, ['brio', 'tamba', 'mira']);
-  s.groove = 80;
   var target = s.enemies[1];
-  var notes = C.beginHeroAction(s, 'mira', 'special', target.uid);
+  var notes = C.beginHeroAction(s, 'mira', 'skill2', target.uid);
   notes.forEach(function (n) { n.grade = 'great'; });
   notes[0].grade = 'good';
-  assert.deepEqual(C.finishHeroAction(s, notes), []);
+  assert.deepEqual(C.finishHeroAction(s, notes), []); // Skill 2 earns no Sparks
   notes[0].grade = 'perfect';
   var ev = C.finishHeroAction(s, notes);
   assert.equal(ev[0].type, 'stun');
@@ -369,9 +430,9 @@ test('Stagger Blast stuns only when every note is Great or better', function () 
   assert.equal(C.finishHeroAction(s, notes)[0].type, 'stun');
 });
 
-test('finishHeroAction does nothing for skills without a stun', function () {
+test('finishHeroAction only reports Sparks for a plain basic', function () {
   var s = C.newGame(1);
-  var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
+  var notes = C.beginHeroAction(s, 'kettle', 'basic', s.enemies[0].uid);
   notes.forEach(function (n) { n.grade = 'perfect'; });
-  assert.deepEqual(C.finishHeroAction(s, notes), []);
+  assert.deepEqual(C.finishHeroAction(s, notes).map(function (e) { return e.type; }), ['sparks']);
 });

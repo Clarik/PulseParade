@@ -21,6 +21,10 @@
   var GRADE_TEXT = { perfect: 'PERFECT!', great: 'GREAT', good: 'GOOD', miss: 'MISS' };
   var GRADE_COLOR = { perfect: '#ffe066', great: '#7ee081', good: '#7ec8ff', miss: '#ff6b6b' };
   var KEY_LANES = { f: 'L', d: 'L', j: 'R', k: 'R' };
+  var SKILL_KEY = { q: 'basic', w: 'skill1', e: 'skill2', r: 'ult' };
+  var SKILL_LETTER = { basic: 'Q', skill1: 'W', skill2: 'E', ult: 'R' };
+  var SKILL_LABEL = { basic: 'Basic', skill1: 'Skill 1', skill2: 'Skill 2', ult: 'Ultimate' };
+  var SPARK_COLOR = '#ffd84a';
   var SETTINGS_KEY = 'pulseParade.settings.v1';
   var GROUND_Y = 290;
 
@@ -137,18 +141,20 @@
     var cards = C.ROSTER.map(function (id, i) {
       var h = C.HEROES[id];
       var on = game.pick.indexOf(id) >= 0;
-      var a = h.skills.attack, sp = h.skills.special;
+      var el = C.ELEMENTS[h.element];
+      var skills = C.SKILL_KEYS.map(function (key) {
+        var sk = h.skills[key];
+        return '<span class="sk">' + SKILL_LETTER[key] + ' ' + sk.name + costHtml(sk) + ': ' + skillText(sk) + '</span>';
+      }).join('');
       return '<button class="hero-card' + (on ? ' on' : '') + '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
         '<span class="num">' + (i + 1) + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
-        '<span class="elem" style="--e:' + C.ELEMENTS[h.element].color + '">' + C.ELEMENTS[h.element].name + '</span>' +
-        '<span class="blurb">' + h.blurb + '</span>' +
-        '<span class="sk">Q ' + a.name + ': ' + skillTargetText(a) + '</span>' +
-        '<span class="sk">E ' + sp.name + ' (' + sp.cost + '): ' + skillText(sp) + '</span></button>';
+        '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
+        '<span class="blurb">' + h.blurb + '</span>' + skills + '</button>';
     }).join('');
     var ready = game.pick.length === C.PARTY_SIZE;
     showScreen(
       '<h2>Pick your band</h2>' +
-      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-6). Picked: ' + game.pick.length + ' / ' + C.PARTY_SIZE + '</p>' +
+      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-' + C.ROSTER.length + '). Picked: ' + game.pick.length + ' / ' + C.PARTY_SIZE + '</p>' +
       '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
       '<div class="buttons"><button class="primary" data-action="start"' + (ready ? '' : ' disabled') + '>March!</button>' +
@@ -227,7 +233,7 @@
   function retryWave() {
     var s = game.state;
     s.heroes.forEach(function (h) { h.hp = h.maxHp; });
-    s.groove = 0;
+    s.sparks = C.SPARK_START;
     s.combo = 0;
     C.startWave(s, s.wave);
     game.anims = {};
@@ -339,18 +345,26 @@
   }
 
   function skillTargetText(skill) {
-    if (skill.kind === 'heal') return 'heals the band';
-    if (skill.kind === 'shield') return 'shields the band';
+    if (skill.kind === 'heal') return skill.revive ? 'heals the band, revives the fallen' : 'heals the band';
+    if (skill.kind === 'shield') return skill.reflect ? 'shields that hit back' : 'shields the band';
     var t = skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
     if (skill.pattern.some(function (p) { return p.hold; })) t += ', hold notes';
     return t;
   }
 
-  // Longer description for specials with a twist.
+  // Description with the twist, if the skill has one.
   function skillText(skill) {
-    if (skill.ramp) return 'grows with every hit in a row';
+    if (skill.ramp) return 'one enemy, grows with every hit in a row';
+    if (skill.stun === 'all') return 'hits all; all Great or better stuns them';
     if (skill.stun) return 'all Great or better stuns';
     return skillTargetText(skill);
+  }
+
+  function costHtml(skill) {
+    var parts = [];
+    if (skill.cost) parts.push(skill.cost + ' Spark' + (skill.cost > 1 ? 's' : ''));
+    if (skill.gain) parts.push('earns up to ' + skill.gain);
+    return parts.length ? ' (' + parts.join(', ') + ')' : '';
   }
 
   function cycleHtml() {
@@ -374,20 +388,20 @@
       return '<button class="' + cls + '" data-action="hero" data-id="' + h.id + '"' +
         (h.acted || h.hp <= 0 ? ' disabled' : '') + '>' + (i + 1) + ' ' + h.name + '<small>' + note + '</small></button>';
     }).join('');
-    var skills = ['attack', 'special'].map(function (key) {
+    var skills = C.SKILL_KEYS.map(function (key) {
       var sk = heroDef.skills[key];
       var usable = C.canUse(s, game.heroId, key);
-      var extra = sk.cost ? sk.cost + ' groove, ' : '';
       return '<button data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
-        (key === 'attack' ? 'Q' : 'E') + ' &middot; ' + sk.name + '<small>' + extra + skillText(sk) + '</small></button>';
+        SKILL_LETTER[key] + ' &middot; ' + sk.name + '<small>' + SKILL_LABEL[key] + costHtml(sk) + '<br>' + skillText(sk) + '</small></button>';
     }).join('');
     var target = C.findEnemy(s, game.targetUid);
+    var side = '<span class="target">Target: <b>' + (target ? target.name : '-') + '</b>' +
+      (target ? edgeWord(heroDef.element, target.element) : '') + '<br>&larr; &rarr; or click</span>' +
+      '<button data-action="endturn">X &middot; End turn</button>';
     menuEl.innerHTML =
       '<div class="heroes">' + heroes + '</div>' +
       '<div class="skills">' + skills + '</div>' +
-      '<div class="side"><span class="target">Target: <b>' + (target ? target.name : '-') + '</b>' +
-      (target ? edgeWord(heroDef.element, target.element) : '') + '<br>&larr; &rarr; or click</span>' +
-      '<button data-action="endturn">X &middot; End turn</button></div>';
+      '<div class="side">' + side + '</div>';
     menuEl.classList.remove('hidden');
   }
 
@@ -412,11 +426,12 @@
   function useSkill(key) {
     var s = game.state;
     var hero = C.HEROES[game.heroId];
-    var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid);
-    if (!pattern) {
-      if (s.groove < hero.skills[key].cost) showBanner('Not enough groove', 'Land good hits to fill the groove meter');
+    if (s.sparks < hero.skills[key].cost) {
+      showBanner('Not enough Sparks', 'Basic and Skill 1 earn Sparks when most notes land');
       return;
     }
+    var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid);
+    if (!pattern) return;
     hideMenu();
     var sk = hero.skills[key];
     startPhrase(pattern, 'hero', hero.name + ': ' + sk.name, 'Hit F / J on the beat');
@@ -512,6 +527,8 @@
         else floater(pos.x, pos.y - 60, '-' + e.amount, '#ffffff');
       } else if (e.type === 'heal') {
         if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081');
+      } else if (e.type === 'revive') {
+        floater(pos.x, pos.y - 90, 'BACK UP!', '#7ee081');
       } else if (e.type === 'shield') {
         if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount + ' shield', '#8fd3ff');
       } else if (e.type === 'dodge') {
@@ -556,9 +573,11 @@
 
   function showEvents(events) {
     events.forEach(function (e) {
-      var pos = enemyPos(e.id);
-      if (e.type === 'stun' && pos) floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
-      if (e.type === 'resist' && pos) floater(pos.x, pos.y - 90, 'RESISTED', '#c9bde6');
+      var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
+      if (!pos) return;
+      if (e.type === 'stun') floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
+      else if (e.type === 'resist') floater(pos.x, pos.y - 90, 'RESISTED', '#c9bde6');
+      else if (e.type === 'sparks') floater(pos.x, pos.y - 120, e.amount ? '+' + e.amount + ' Spark' + (e.amount > 1 ? 's' : '') : 'no Spark', e.amount ? SPARK_COLOR : '#b0a8c4');
     });
   }
 
@@ -665,21 +684,17 @@
     g.fillStyle = '#c9bde6';
     g.fillText(w.bpm + ' BPM', 20, 54);
 
-    // Groove meter.
-    var gx = 330, gy = 20, gw = 260, gh = 18;
+    // Spark charges: shared by the band.
+    var sx0 = 340, step = 40;
     g.fillStyle = '#00000066';
-    roundRect(gx, gy, gw, gh, 9); g.fill();
-    var full = s.groove / C.GROOVE_MAX;
-    var grad = g.createLinearGradient(gx, 0, gx + gw, 0);
-    grad.addColorStop(0, '#b57ee0'); grad.addColorStop(1, '#ffb347');
-    g.fillStyle = grad;
-    if (full > 0) { roundRect(gx, gy, Math.max(gh, gw * full), gh, 9); g.fill(); }
-    g.strokeStyle = '#ffffff55'; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(gx + gw / 2, gy); g.lineTo(gx + gw / 2, gy + gh); g.stroke();
+    roundRect(sx0 - 22, 10, step * C.SPARK_MAX + 4, 34, 17); g.fill();
+    for (var i = 0; i < C.SPARK_MAX; i++) {
+      drawSpark(sx0 + i * step, 27, 12, i < s.sparks);
+    }
     g.font = 'bold 13px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
-    g.fillText('GROOVE ' + s.groove + (s.groove >= 50 ? '  - special ready' : ''), gx + gw / 2, gy + 34);
+    g.fillText('SPARKS ' + s.sparks + ' / ' + C.SPARK_MAX, sx0 - 20 + step * C.SPARK_MAX / 2, 62);
 
     if (s.combo > 1) {
       g.textAlign = 'right';
@@ -687,6 +702,22 @@
       g.fillStyle = '#ffe066';
       g.fillText('Combo x' + s.combo, W - 60, 34);
     }
+  }
+
+  // A four-point spark, lit or empty.
+  function drawSpark(x, y, r, lit) {
+    g.save();
+    g.translate(x, y);
+    g.beginPath();
+    for (var k = 0; k < 8; k++) {
+      var ang = k * Math.PI / 4 - Math.PI / 2;
+      var rr = k % 2 ? r * 0.38 : r;
+      g.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+    }
+    g.closePath();
+    if (lit) { g.fillStyle = SPARK_COLOR; g.fill(); }
+    else { g.strokeStyle = '#ffffff44'; g.lineWidth = 1.5; g.stroke(); }
+    g.restore();
   }
 
   // Element badge: a colored disc with its own mark.
@@ -788,14 +819,14 @@
     g.restore();
 
     if (h.shield > 0 && !down) {
-      g.strokeStyle = '#8fd3ffaa'; g.lineWidth = 3;
+      var ring = h.reflect ? '#ffd84a' : '#8fd3ff';
+      g.strokeStyle = ring + 'aa'; g.lineWidth = 3;
       g.beginPath(); g.ellipse(x, y - 22, 46, 62, 0, 0, Math.PI * 2); g.stroke();
       g.font = 'bold 12px Trebuchet MS, sans-serif';
       g.textAlign = 'center';
-      g.fillStyle = '#8fd3ff';
-      g.fillText('shield ' + h.shield, p.x, p.y - 92);
+      g.fillStyle = ring;
+      g.fillText((h.reflect ? 'mirror ' : 'shield ') + h.shield, p.x, p.y - 92);
     }
-
     g.font = 'bold 14px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
@@ -1234,14 +1265,17 @@
       if (primary) { e.preventDefault(); primary.click(); }
       return;
     }
-    if (game.mode === 'select' && /^[1-6]$/.test(k)) { togglePick(C.ROSTER[parseInt(k, 10) - 1]); return; }
+    if (game.mode === 'select' && /^[1-9]$/.test(k)) {
+      var id = C.ROSTER[parseInt(k, 10) - 1];
+      if (id) togglePick(id);
+      return;
+    }
     if (game.mode !== 'choose' || game.paused) return;
     if (k === '1' || k === '2' || k === '3') {
       var h = game.state.heroes[parseInt(k, 10) - 1];
       if (h) selectHero(h.id);
     }
-    else if (k === 'q') useSkill('attack');
-    else if (k === 'e') useSkill('special');
+    else if (SKILL_KEY[k]) useSkill(SKILL_KEY[k]);
     else if (k === 'arrowleft') { e.preventDefault(); cycleTarget(-1); }
     else if (k === 'arrowright') { e.preventDefault(); cycleTarget(1); }
     else if (k === 'x') endTurn();

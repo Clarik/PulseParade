@@ -25,9 +25,8 @@ test('perfect play wins all five waves', function () {
   var waves = 0;
   for (var guard = 0; guard < 200 && h.game.mode !== 'victory'; guard++) {
     if (h.game.mode === 'choose') {
-      // Use the special when there is groove for it, else the attack.
-      var hero = h.game.heroId;
-      h.key(h.game.state.groove >= 50 && hero !== 'chime' ? 'e' : 'q');
+      // Use the ultimate when there are Sparks for it, else the basic.
+      h.key(h.game.state.sparks >= 4 ? 'r' : 'q');
       assert.equal(h.game.mode, 'phrase', 'skill should start a phrase');
     }
     if (h.game.mode === 'phrase') {
@@ -96,7 +95,7 @@ test('end turn starts the enemy phrase, blocks come back to the player', functio
   assert.equal(h.game.state.heroes.every(function (x) { return !x.acted; }), true);
 });
 
-test('menu keys pick heroes and targets; specials need groove', function () {
+test('menu keys pick heroes and targets; skills need Sparks', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();
@@ -105,9 +104,14 @@ test('menu keys pick heroes and targets; specials need groove', function () {
   var first = h.game.targetUid;
   h.key('arrowright');
   assert.notEqual(h.game.targetUid, first);
-  h.key('e'); // no groove yet
+  assert.ok(h.els.menu.innerHTML.indexOf('W &middot; Piercing Whistle') >= 0);
+  assert.ok(h.els.menu.innerHTML.indexOf('R &middot; Hurricane Reel') >= 0);
+  h.key('r'); // ult needs 4, the band starts with 2
   assert.equal(h.game.mode, 'choose');
-  assert.equal(h.game.banner.title, 'Not enough groove');
+  assert.equal(h.game.banner.title, 'Not enough Sparks');
+  h.key('e'); // Skill 2 costs 2
+  assert.equal(h.game.mode, 'phrase');
+  assert.equal(h.game.state.sparks, 0);
 });
 
 test('pause freezes the music clock and resume continues', function () {
@@ -175,7 +179,7 @@ test('perfect play with the new band (holds, shields, stuns) wins', function () 
   var sawStun = false, sawShield = false, sawHold = false, sawDecoy = false;
   for (var guard = 0; guard < 300 && h.game.mode !== 'victory'; guard++) {
     if (h.game.mode === 'choose') {
-      h.key(h.game.state.groove >= 50 ? 'e' : 'q');
+      h.key(h.game.state.sparks >= 2 ? 'e' : 'q');
       if (h.game.mode !== 'phrase') h.key('q');
     }
     if (h.game.mode === 'phrase') {
@@ -186,7 +190,9 @@ test('perfect play with the new band (holds, shields, stuns) wins', function () 
       });
       var notes = h.playPhrase(0);
       notes.forEach(function (n) { assert.equal(n.grade, 'perfect'); });
-      if (h.game.state.enemies.some(function (e) { return e.stunned; })) sawStun = true;
+      if (h.game.state.enemies.some(function (e) { return e.stunned; }) ||
+        h.game.floaters.some(function (f) { return f.text === 'STUNNED!'; }) ||
+        (h.game.banner && /stunned/.test(h.game.banner.title + h.game.banner.sub))) sawStun = true;
     } else if (h.game.mode === 'waveclear') h.api.actions.nextwave();
     else if (h.game.mode === 'between') h.wait(0.1);
     else if (h.game.mode === 'defeat') assert.fail('lost with perfect play');
@@ -240,17 +246,28 @@ test('a stunned enemy is shown and skips the enemy turn', function () {
   assert.equal(h.game.mode, 'choose');
 });
 
-test('strong hits say so, and the target line shows the edge', function () {
+test('Basic earns Sparks shown in the top bar; strong hits say so', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('3'); // Chime (Twang) on Breeze moths
+  h.key('q');
+  var phrase = h.game.phrase;
+  h.playPhrase(0);
+  assert.equal(h.game.state.sparks, 4);
+  assert.ok(phrase.notes.length > 0);
+  // Floaters from the last hits are still on screen.
+  var texts = h.game.floaters.map(function (f) { return f.text; });
+  assert.ok(texts.some(function (t) { return /Strong!$/.test(t); }), texts.join('|'));
+  assert.ok(texts.indexOf('+2 Sparks') >= 0, texts.join('|'));
+});
+
+test('the target line says when the picked hero is strong or weak against it', function () {
   var h = boot();
   h.api.actions.start();
   h.key('1'); // Kettle (Boom) vs Breeze moths
   assert.ok(h.els.menu.innerHTML.indexOf('class="weak"') >= 0);
   h.key('3'); // Chime (Twang)
   assert.ok(h.els.menu.innerHTML.indexOf('class="strong"') >= 0);
-  h.key('q');
-  h.playPhrase(0);
-  var texts = h.game.floaters.map(function (f) { return f.text; });
-  assert.ok(texts.some(function (t) { return /Strong!$/.test(t); }), texts.join('|'));
 });
 
 test('Lady Lull shifts her element after she attacks', function () {
@@ -263,4 +280,33 @@ test('Lady Lull shifts her element after she attacks', function () {
   h.playPhrase(0);
   assert.equal(lull.element, 'breeze');
   assert.equal(h.game.banner.title, 'Lady Lull shifts to Breeze');
+});
+
+test('perfect play using every skill key wins with several bands', function () {
+  [['tamba', 'reed', 'kettle'], ['chime', 'mira', 'brio']].forEach(function (band) {
+    var h = boot();
+    h.api.actions.select();
+    h.game.pick = band.slice();
+    h.api.actions.start();
+    var used = {};
+    var turn = 0;
+    for (var guard = 0; guard < 400 && h.game.mode !== 'victory'; guard++) {
+      if (h.game.mode === 'choose') {
+        var order = ['r', 'e', 'w', 'q'];
+        var start = turn++ % order.length;
+        for (var i = 0; i < order.length && h.game.mode === 'choose'; i++) {
+          var k = order[(start + i) % order.length];
+          h.key(k);
+          if (h.game.mode === 'phrase') used[k] = true;
+        }
+        assert.equal(h.game.mode, 'phrase', band.join('/'));
+      }
+      if (h.game.mode === 'phrase') h.playPhrase(0);
+      else if (h.game.mode === 'waveclear') h.api.actions.nextwave();
+      else if (h.game.mode === 'between') h.wait(0.1);
+      else if (h.game.mode === 'defeat') assert.fail('lost with perfect play: ' + band.join('/'));
+    }
+    assert.equal(h.game.mode, 'victory', band.join('/'));
+    assert.deepEqual(Object.keys(used).sort(), ['e', 'q', 'r', 'w'], band.join('/'));
+  });
 });

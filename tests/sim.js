@@ -1,0 +1,108 @@
+'use strict';
+// A simple automatic player used by the balance tests: picks heroes, skills
+// and targets the way a sensible player would, with grades drawn from a
+// fixed mix. Not part of the game.
+var C = require('../js/combat.js');
+
+function hurt(s, frac) {
+  return s.heroes.filter(function (x) { return x.hp > 0 && x.hp < x.maxHp * frac; });
+}
+
+// Enemy this hero should hit: one it beats on element, then the weakest.
+function bestTarget(s, heroId) {
+  var el = C.HEROES[heroId].element;
+  return C.livingEnemies(s).slice().sort(function (a, b) {
+    var ea = C.elementMult(el, a.element), eb = C.elementMult(el, b.element);
+    return eb - ea || a.hp - b.hp;
+  })[0];
+}
+
+function useful(s, h, key) {
+  var sk = C.HEROES[h.id].skills[key];
+  if (!C.canUse(s, h.id, key)) return false;
+  if (sk.kind === 'heal') {
+    var down = s.heroes.some(function (x) { return x.hp <= 0; });
+    return (sk.revive && down) || hurt(s, key === 'skill1' ? 0.7 : 0.5).length > 0;
+  }
+  if (sk.kind === 'shield') return key !== 'skill1';
+  return true;
+}
+
+function chooseSkill(s, h) {
+  var order = ['ult', 'skill2', 'skill1'];
+  for (var i = 0; i < order.length; i++) {
+    var key = order[i];
+    var sk = C.HEROES[h.id].skills[key];
+    if (!useful(s, h, key)) continue;
+    // Save up for the ult unless the skill is support that is needed now.
+    if (key === 'skill2' && sk.kind === 'hit' && !sk.stun && s.sparks < 6) continue;
+    if (key === 'skill1' && sk.kind === 'hit') continue;
+    return key;
+  }
+  return 'basic';
+}
+
+function sim(profile, seed, party) {
+  var s = C.newGame(seed, party);
+  var rnd = C.makeRng(seed * 7 + 1);
+  function pick() {
+    var x = rnd(), acc = 0;
+    for (var k in profile) { acc += profile[k]; if (x < acc) return k; }
+    return 'miss';
+  }
+  for (var turn = 0; turn < 400; turn++) {
+    for (var step = 0; step < 12 && !C.waveCleared(s); step++) {
+      var h = C.readyHeroes(s)[0];
+      if (!h) break;
+      var key = chooseSkill(s, h);
+      var target = bestTarget(s, h.id);
+      var notes = C.beginHeroAction(s, h.id, key, target.uid);
+      notes.forEach(function (n) { n.grade = pick(); C.applyNote(s, n, n.grade); });
+      C.finishHeroAction(s, notes);
+    }
+    if (C.waveCleared(s)) {
+      if (C.isLastWave(s)) return true;
+      C.nextWave(s);
+      continue;
+    }
+    C.buildEnemyPhrase(s).forEach(function (n) { C.applyNote(s, n, pick()); });
+    if (C.partyDown(s)) return false;
+    C.startPlayerTurn(s);
+  }
+  return false;
+}
+
+function winRate(profile, party, runs) {
+  runs = runs || 40;
+  var wins = 0;
+  for (var i = 1; i <= runs; i++) if (sim(profile, i, party)) wins++;
+  return wins / runs;
+}
+
+function allBands() {
+  var R = C.ROSTER, out = [];
+  for (var a = 0; a < R.length; a++)
+    for (var b = a + 1; b < R.length; b++)
+      for (var c = b + 1; c < R.length; c++) out.push([R[a], R[b], R[c]]);
+  return out;
+}
+
+var PROFILES = {
+  skilled: { perfect: 0.45, great: 0.35, good: 0.15, miss: 0.05 },
+  mixed: { perfect: 0.25, great: 0.35, good: 0.3, miss: 0.1 },
+  good: { good: 1 },
+  sloppy: { perfect: 0.1, great: 0.2, good: 0.35, miss: 0.35 },
+  bad: { perfect: 0.05, great: 0.15, good: 0.3, miss: 0.5 }
+};
+
+module.exports = { sim: sim, winRate: winRate, allBands: allBands, PROFILES: PROFILES };
+
+if (require.main === module) {
+  var bands = allBands();
+  Object.keys(PROFILES).forEach(function (p) {
+    var rates = bands.map(function (b) { return { b: b.join('/'), r: winRate(PROFILES[p], b) }; });
+    rates.sort(function (x, y) { return x.r - y.r; });
+    var avg = rates.reduce(function (a, x) { return a + x.r; }, 0) / rates.length;
+    console.log(p, 'default', winRate(PROFILES[p]), 'avg', avg.toFixed(2), 'min', rates[0].b, rates[0].r, 'max', rates[rates.length - 1].b, rates[rates.length - 1].r);
+  });
+}
