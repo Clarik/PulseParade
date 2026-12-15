@@ -31,3 +31,12 @@ test('timing matters for every band: sloppy play wins far less than skilled', fu
     assert.ok(S.winRate(S.PROFILES.sloppy, party) <= 0.5, party.join('/'));
   });
 });
+
+test('custom battles: skilled play beats any single foe with every band', function () {
+  var C = require('../js/combat.js');
+  C.ENEMY_ORDER.forEach(function (foe) {
+    S.allBands().forEach(function (party) {
+      assert.equal(S.winRate(S.PROFILES.skilled, party, 10, [foe]), 1, foe + ' vs ' + party.join('/'));
+    });
+  });
+});

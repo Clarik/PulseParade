@@ -513,3 +513,44 @@ test('finishHeroAction only reports Sparks for a plain basic', function () {
   notes.forEach(function (n) { n.grade = 'perfect'; });
   assert.deepEqual(C.finishHeroAction(s, notes).map(function (e) { return e.type; }), ['sparks']);
 });
+
+test('custom lineups: 1 to 3 known foes, at most one boss', function () {
+  assert.deepEqual(C.ENEMY_ORDER.slice().sort(), Object.keys(C.ENEMIES).sort());
+  assert.equal(C.validFoes(['moth']), true);
+  assert.equal(C.validFoes(['golem', 'golem', 'golem']), true);
+  assert.equal(C.validFoes(['lull', 'slug', 'wisp']), true);
+  assert.equal(C.validFoes([]), false);
+  assert.equal(C.validFoes(['moth', 'moth', 'moth', 'moth']), false);
+  assert.equal(C.validFoes(['lull', 'lull']), false);
+  assert.equal(C.validFoes(['moth', 'nobody']), false);
+  assert.equal(C.validFoes(undefined), false);
+});
+
+test('a custom battle is one fight at the tempo of its toughest foe', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira'], ['wisp', 'moth']);
+  assert.equal(s.custom, true);
+  assert.deepEqual(s.enemies.map(function (e) { return e.uid; }), ['wisp0', 'moth1']);
+  assert.equal(C.isLastWave(s), true);
+  assert.deepEqual(C.currentWave(s), { bpm: 112, song: 2, enemies: ['wisp', 'moth'] }); // wisps arrive in wave 3
+  assert.equal(C.currentWave(C.newGame(1, null, ['lull'])).bpm, 124);
+  var twins = C.newGame(1, null, ['moth', 'moth']);
+  assert.deepEqual(twins.enemies.map(function (e) { return e.uid; }), ['moth0', 'moth1']);
+  // No lineup, or a bad one, means the campaign.
+  var camp = C.newGame(1, null, ['lull', 'lull']);
+  assert.equal(camp.custom, false);
+  assert.equal(camp.waves.length, C.WAVES.length);
+  assert.deepEqual(C.currentWave(camp), { bpm: 100, song: 0, enemies: ['moth', 'moth'] });
+});
+
+test('random lineups are always valid and cover every foe', function () {
+  var rng = C.makeRng(5);
+  var seen = {}, sizes = {};
+  for (var i = 0; i < 300; i++) {
+    var f = C.randomFoes(rng);
+    assert.ok(C.validFoes(f), f.join('+'));
+    sizes[f.length] = true;
+    f.forEach(function (x) { seen[x] = true; });
+  }
+  assert.deepEqual(Object.keys(seen).sort(), Object.keys(C.ENEMIES).sort());
+  assert.deepEqual(Object.keys(sizes).sort(), ['1', '2', '3']);
+});

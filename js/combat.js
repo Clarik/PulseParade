@@ -210,6 +210,43 @@
     { bpm: 124, enemies: ['lull', 'slug'] }
   ];
 
+  // Custom battle: pick 1 to 3 foes of any kind, with at most one boss.
+  var ENEMY_ORDER = ['moth', 'slug', 'wisp', 'golem', 'lull'];
+  var MAX_FOES = 3;
+
+  function validFoes(foes) {
+    if (!foes || foes.length < 1 || foes.length > MAX_FOES) return false;
+    var bosses = 0;
+    for (var i = 0; i < foes.length; i++) {
+      if (!ENEMIES[foes[i]]) return false;
+      if (ENEMIES[foes[i]].boss) bosses++;
+    }
+    return bosses <= 1;
+  }
+
+  // First campaign wave a foe shows up in (its tempo and song suit it).
+  function homeWave(type) {
+    for (var i = 0; i < WAVES.length; i++) if (WAVES[i].enemies.indexOf(type) >= 0) return i;
+    return 0;
+  }
+
+  // One-fight wave for a custom lineup, at the tempo of its toughest foe.
+  function customWave(foes) {
+    var idx = Math.max.apply(null, foes.map(homeWave));
+    return { bpm: WAVES[idx].bpm, song: idx, enemies: foes.slice() };
+  }
+
+  // A random valid lineup of 1 to 3 foes.
+  function randomFoes(rng) {
+    var n = 1 + Math.floor(rng() * MAX_FOES);
+    var out = [];
+    while (out.length < n) {
+      var f = ENEMY_ORDER[Math.floor(rng() * ENEMY_ORDER.length)];
+      if (validFoes(out.concat([f]))) out.push(f);
+    }
+    return out;
+  }
+
   // Small seeded random generator so enemy turns can be tested.
   function makeRng(seed) {
     var s = seed >>> 0;
@@ -284,9 +321,14 @@
     return true;
   }
 
-  function newGame(seed, party) {
+  // With `foes` (a valid custom lineup) the game is one fight against them;
+  // without, it is the five-wave campaign.
+  function newGame(seed, party, foes) {
+    var custom = validFoes(foes);
     var state = {
       wave: 0,
+      custom: custom,
+      waves: custom ? [customWave(foes)] : WAVES,
       heroes: (validParty(party) ? party : DEFAULT_PARTY).map(makeHero),
       enemies: [],
       sparks: SPARK_START,
@@ -302,7 +344,7 @@
 
   function startWave(state, index) {
     state.wave = index;
-    state.enemies = WAVES[index].enemies.map(makeEnemy);
+    state.enemies = state.waves[index].enemies.map(makeEnemy);
     startPlayerTurn(state);
   }
 
@@ -311,7 +353,13 @@
   function livingEnemies(state) { return state.enemies.filter(alive); }
   function waveCleared(state) { return livingEnemies(state).length === 0; }
   function partyDown(state) { return livingHeroes(state).length === 0; }
-  function isLastWave(state) { return state.wave === WAVES.length - 1; }
+  function isLastWave(state) { return state.wave === state.waves.length - 1; }
+
+  // The wave being fought, with its tempo and song.
+  function currentWave(state) {
+    var w = state.waves[state.wave];
+    return { bpm: w.bpm, song: w.song === undefined ? state.wave : w.song, enemies: w.enemies };
+  }
 
   // New player turn: everyone may act again; shields from last turn fade.
   function startPlayerTurn(state) {
@@ -610,6 +658,8 @@
     SPARK_MAX: SPARK_MAX, SPARK_START: SPARK_START, SPARK_STEPS: SPARK_STEPS, SKILL_KEYS: SKILL_KEYS,
     HEROES: HEROES, ROSTER: ROSTER, DEFAULT_PARTY: DEFAULT_PARTY, PARTY_SIZE: PARTY_SIZE,
     ENEMIES: ENEMIES, WAVES: WAVES, parsePattern: P,
+    ENEMY_ORDER: ENEMY_ORDER, MAX_FOES: MAX_FOES, validFoes: validFoes, randomFoes: randomFoes,
+    customWave: customWave, currentWave: currentWave,
     ELEMENTS: ELEMENTS, ELEMENT_ORDER: ELEMENT_ORDER, ADVANTAGE: ADVANTAGE, DISADVANTAGE: DISADVANTAGE,
     elementMult: elementMult, elementEdge: elementEdge,
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,

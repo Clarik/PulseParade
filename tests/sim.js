@@ -53,8 +53,9 @@ function nextHero(s) {
   return others[0] || baton;
 }
 
-function sim(profile, seed, party) {
-  var s = C.newGame(seed, party);
+// `foes` (optional) makes it a one-fight custom battle.
+function sim(profile, seed, party, foes) {
+  var s = C.newGame(seed, party, foes);
   var rnd = C.makeRng(seed * 7 + 1);
   function pick() {
     var x = rnd(), acc = 0;
@@ -83,10 +84,10 @@ function sim(profile, seed, party) {
   return false;
 }
 
-function winRate(profile, party, runs) {
+function winRate(profile, party, runs, foes) {
   runs = runs || 40;
   var wins = 0;
-  for (var i = 1; i <= runs; i++) if (sim(profile, i, party)) wins++;
+  for (var i = 1; i <= runs; i++) if (sim(profile, i, party, foes)) wins++;
   return wins / runs;
 }
 
