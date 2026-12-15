@@ -3,7 +3,7 @@
  * Pure state and functions, no DOM or audio. Works as a classic browser
  * script (window.Combat) and as a Node module (for tests).
  *
- * Grades come from Rhythm.grade: 'perfect' | 'great' | 'good' | 'miss'.
+ * Grades come from Rhythm: 'perfect' | 'great' | 'good' | 'miss'.
  */
 (function (root, factory) {
   var api = factory();
@@ -24,17 +24,29 @@
   var REVIVE_FRACTION = 0.3;
   var WAVE_HEAL_FRACTION = 0.3;
 
-  // Patterns use beats from the phrase start; lane 'L' = F key, 'R' = J key.
+  // Beat patterns as text, one token per note:
+  //   "1.5R"  tap on beat 1.5 in the right lane (L = F key, R = J key)
+  //   "0L:2"  hold from beat 0 for 2 beats
+  //   "1Lx"   decoy (a fake note: let it pass)
+  //   "2/3L"  beats can be fractions, for triplets
   function P(str) {
-    // "0L 1L 2R 3L" -> [{beat:0,lane:'L'}, ...]
     return str.split(' ').map(function (tok) {
-      return { beat: parseFloat(tok), lane: tok.slice(-1) };
+      var m = /^([\d.]+)(?:\/(\d+))?([LR])(?::([\d.]+))?(x)?$/.exec(tok);
+      if (!m) throw new Error('bad pattern token: ' + tok);
+      var note = { beat: parseFloat(m[1]) / (m[2] ? parseInt(m[2], 10) : 1), lane: m[3] };
+      if (m[4]) note.hold = parseFloat(m[4]);
+      if (m[5]) note.decoy = true;
+      return note;
     });
   }
 
+  // kind: hit (damage), heal (heals the band), shield (blocks future damage).
+  // Extras: ramp (each hit in a row adds this much power), stun (target skips
+  // its next attack if every note is Great or better).
   var HEROES = {
     kettle: {
       name: 'Kettle', role: 'Drummer', maxHp: 120, color: '#e8843c',
+      blurb: 'Big hits on one enemy.',
       skills: {
         attack: { name: 'Thump', kind: 'hit', target: 'one', power: 10, cost: 0, pattern: P('0L 1L 2R 3L') },
         special: { name: 'Thunder Roll', kind: 'hit', target: 'one', power: 12, cost: 50, pattern: P('0L 0.5L 1R 1.5R 2L 2.5R 3L 3.5R') }
@@ -42,6 +54,7 @@
     },
     reed: {
       name: 'Reed', role: 'Piper', maxHp: 95, color: '#4fb39a',
+      blurb: 'Hits every enemy at once.',
       skills: {
         attack: { name: 'Gust Trill', kind: 'hit', target: 'all', power: 5, cost: 0, pattern: P('0R 0.5R 1L 2R 2.5R 3L') },
         special: { name: 'Echo Storm', kind: 'hit', target: 'all', power: 8, cost: 50, pattern: P('0L 0.5R 1L 1.5R 2L 2.5R 3L 3.5L') }
@@ -49,26 +62,71 @@
     },
     chime: {
       name: 'Chime', role: 'Bell keeper', maxHp: 100, color: '#b57ee0',
+      blurb: 'Heals the whole band.',
       skills: {
         attack: { name: 'Ding', kind: 'hit', target: 'one', power: 7, cost: 0, pattern: P('0L 1R 2L 3R') },
         special: { name: 'Soothing Peal', kind: 'heal', target: 'all', power: 6, cost: 50, pattern: P('0L 1L 2R 2.5R 3L') }
       }
+    },
+    brio: {
+      name: 'Brio', role: 'Fiddler', maxHp: 105, color: '#d9534f',
+      blurb: 'Long held notes; a crescendo that grows with every hit in a row.',
+      skills: {
+        attack: { name: 'Long Bow', kind: 'hit', target: 'one', power: 20, cost: 0, pattern: P('0L:1.5 2R:1.5') },
+        special: { name: 'Crescendo', kind: 'hit', target: 'one', power: 7, cost: 50, ramp: 0.25, pattern: P('0L 0.5R 1L 1.5R 2L 2.5R 3L 3.5R') }
+      }
+    },
+    tamba: {
+      name: 'Tamba', role: 'Tambourinist', maxHp: 125, color: '#d4b23a',
+      blurb: 'Shakes up shields that soak the next enemy hits.',
+      skills: {
+        attack: { name: 'Jingle', kind: 'hit', target: 'one', power: 6, cost: 0, pattern: P('0L 0.5R 1L 2R 3R') },
+        special: { name: 'Shake Shield', kind: 'shield', target: 'all', power: 7, cost: 40, pattern: P('0L 0.5L 1R 1.5R 2L 3R') }
+      }
+    },
+    mira: {
+      name: 'Mira', role: 'Horn player', maxHp: 110, color: '#5fa8d3',
+      blurb: 'A clean blast stuns an enemy so it skips its attack.',
+      skills: {
+        attack: { name: 'Blare', kind: 'hit', target: 'one', power: 9, cost: 0, pattern: P('0L 1L 2R 3R') },
+        special: { name: 'Stagger Blast', kind: 'hit', target: 'one', power: 9, cost: 40, stun: true, pattern: P('0R 1R 1.5L 2R:1') }
+      }
     }
   };
-  var HERO_ORDER = ['kettle', 'reed', 'chime'];
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira'];
+  var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
+  var PARTY_SIZE = 3;
 
+  // Each enemy attacks with its own rhythm. `attack.tag` is the tell shown
+  // before the notes arrive. Lanes may be mirrored at random.
   var ENEMIES = {
-    moth: { name: 'Mumblemoth', maxHp: 90, hits: 1, damage: 22, color: '#7d8bb0', size: 0.8 },
-    slug: { name: 'Static Slug', maxHp: 140, hits: 2, damage: 16, color: '#8fae5a', size: 0.9 },
-    golem: { name: 'Mute Golem', maxHp: 280, hits: 1, damage: 38, color: '#8a8378', size: 1.2 },
-    lull: { name: 'Lady Lull', maxHp: 650, hits: 3, damage: 24, color: '#5b4a8a', size: 1.4, boss: true }
+    moth: {
+      name: 'Mumblemoth', maxHp: 90, damage: 10, color: '#7d8bb0', size: 0.8,
+      attack: { name: 'Flutter', tag: 'FLUTTER: double tap', pattern: P('0L 0.5L') }
+    },
+    slug: {
+      name: 'Static Slug', maxHp: 140, damage: 14, color: '#8fae5a', size: 0.9,
+      attack: { name: 'Crackle', tag: 'OFF-BEAT: between beats', pattern: P('0.5L 1.5R') }
+    },
+    wisp: {
+      name: 'Tremble Wisp', maxHp: 75, damage: 8, color: '#8fd3e0', size: 0.8,
+      attack: { name: 'Shiver', tag: 'TRIPLET: three quick', pattern: P('0L 1/3L 2/3R') }
+    },
+    golem: {
+      name: 'Mute Golem', maxHp: 280, damage: 36, color: '#8a8378', size: 1.2,
+      attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
+    },
+    lull: {
+      name: 'Lady Lull', maxHp: 650, damage: 19, color: '#5b4a8a', size: 1.4, boss: true,
+      attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') }
+    }
   };
 
   var WAVES = [
     { bpm: 100, enemies: ['moth', 'moth'] },
     { bpm: 106, enemies: ['moth', 'slug'] },
-    { bpm: 112, enemies: ['slug', 'moth', 'slug'] },
-    { bpm: 118, enemies: ['golem', 'moth', 'moth'] },
+    { bpm: 112, enemies: ['wisp', 'slug', 'wisp'] },
+    { bpm: 118, enemies: ['golem', 'wisp', 'moth'] },
     { bpm: 124, enemies: ['lull', 'slug'] }
   ];
 
@@ -95,7 +153,7 @@
     return Math.round(power * HIT_MULT[grade] * comboBonus(combo || 0));
   }
 
-  // HP one heal note restores to one hero.
+  // HP one heal note restores (or shield it adds) to one hero.
   function healAmount(power, grade) {
     return Math.round(power * HIT_MULT[grade]);
   }
@@ -109,22 +167,31 @@
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0 };
   }
 
   function makeEnemy(type, index) {
     var d = ENEMIES[type];
-    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp };
+    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false };
   }
 
-  function newGame(seed) {
+  function validParty(party) {
+    if (!party || party.length !== PARTY_SIZE) return false;
+    for (var i = 0; i < party.length; i++) {
+      if (!HEROES[party[i]] || party.indexOf(party[i]) !== i) return false;
+    }
+    return true;
+  }
+
+  function newGame(seed, party) {
     var state = {
       wave: 0,
-      heroes: HERO_ORDER.map(makeHero),
+      heroes: (validParty(party) ? party : DEFAULT_PARTY).map(makeHero),
       enemies: [],
       groove: 0,
       combo: 0,
       bestCombo: 0,
+      streak: 0, // hits in a row within the current phrase (for crescendo)
       stats: { perfect: 0, great: 0, good: 0, miss: 0 },
       rng: makeRng(seed === undefined ? Date.now() : seed)
     };
@@ -145,8 +212,9 @@
   function partyDown(state) { return livingHeroes(state).length === 0; }
   function isLastWave(state) { return state.wave === WAVES.length - 1; }
 
+  // New player turn: everyone may act again; shields from last turn fade.
   function startPlayerTurn(state) {
-    state.heroes.forEach(function (h) { h.acted = false; });
+    state.heroes.forEach(function (h) { h.acted = false; h.shield = 0; });
   }
 
   // Heroes who can still act this turn.
@@ -156,8 +224,9 @@
 
   function canUse(state, heroId, skillKey) {
     var hero = findHero(state, heroId);
+    if (!hero) return false;
     var skill = HEROES[heroId].skills[skillKey];
-    return !!hero && alive(hero) && !hero.acted && state.groove >= skill.cost;
+    return alive(hero) && !hero.acted && state.groove >= skill.cost;
   }
 
   // Between waves: downed heroes get back up, everyone heals a bit.
@@ -186,47 +255,84 @@
     if (!canUse(state, heroId, skillKey)) return null;
     var skill = HEROES[heroId].skills[skillKey];
     state.groove -= skill.cost;
+    state.streak = 0;
     findHero(state, heroId).acted = true;
     return skill.pattern.map(function (p) {
       return {
-        beat: p.beat, lane: p.lane, kind: skill.kind, actor: heroId,
-        target: skill.target, targetUid: targetUid, power: skill.power
+        beat: p.beat, lane: p.lane, hold: p.hold, kind: skill.kind, actor: heroId,
+        target: skill.target, targetUid: targetUid, power: skill.power,
+        ramp: skill.ramp || 0, stun: !!skill.stun
       };
     });
   }
 
-  // Enemy turn: one block note per enemy hit, one beat apart, random lanes
-  // and random living hero targets.
+  // After every note of a hero action is judged: effects that depend on the
+  // whole phrase. Returns events like applyNote.
+  function finishHeroAction(state, notes) {
+    var events = [];
+    if (!notes.length || !notes[0].stun) return events;
+    var clean = notes.every(function (n) { return n.grade === 'perfect' || n.grade === 'great'; });
+    var e = findEnemy(state, notes[0].targetUid);
+    if (!e || !alive(e)) e = livingEnemies(state)[0];
+    if (clean && e) {
+      if (e.stunImmune) {
+        events.push({ type: 'resist', side: 'enemy', id: e.uid });
+      } else {
+        e.stunned = true;
+        events.push({ type: 'stun', side: 'enemy', id: e.uid });
+      }
+    }
+    return events;
+  }
+
+  // Enemy turn: each living enemy plays its own attack pattern against one
+  // hero, one after another. Stunned enemies skip their turn and recover,
+  // and can't be stunned again until they have attacked once.
+  // The first note of each enemy carries `tag`, the tell shown on screen.
   function buildEnemyPhrase(state) {
     var notes = [];
-    var beat = 0;
+    var cursor = 0;
     livingEnemies(state).forEach(function (e) {
+      if (e.stunned) { e.stunned = false; e.stunImmune = true; return; }
+      e.stunImmune = false;
       var d = ENEMIES[e.type];
-      for (var i = 0; i < d.hits; i++) {
-        var heroes = livingHeroes(state);
-        var target = heroes[Math.floor(state.rng() * heroes.length)];
+      var heroes = livingHeroes(state);
+      var target = heroes[Math.floor(state.rng() * heroes.length)];
+      var mirror = state.rng() < 0.5;
+      var end = 0;
+      d.attack.pattern.forEach(function (p, i) {
+        var lane = mirror ? (p.lane === 'L' ? 'R' : 'L') : p.lane;
         notes.push({
-          beat: beat, lane: state.rng() < 0.5 ? 'L' : 'R', kind: 'block',
-          attacker: e.uid, heroId: target ? target.id : null, raw: d.damage
+          beat: cursor + p.beat, lane: lane, hold: p.hold, decoy: !!p.decoy, kind: 'block',
+          attacker: e.uid, heroId: target ? target.id : null, raw: d.damage,
+          tag: i === 0 ? d.attack.tag : null
         });
-        beat += 1;
-      }
+        end = Math.max(end, p.beat + (p.hold || 0));
+      });
+      cursor += Math.ceil(end) + 1;
     });
     return notes;
   }
 
+  function stunnedSkippers(state) {
+    return livingEnemies(state).filter(function (e) { return e.stunned; });
+  }
+
   // Apply one judged note to the battle. Returns events for the UI:
-  // {type:'damage'|'heal'|'ko'|'block', id, amount}
+  // {type:'damage'|'heal'|'shield'|'ko'|'block'|'dodge'|'stun', id, amount}
   function applyNote(state, note, grade) {
     var events = [];
     state.stats[grade] += 1;
-    if (grade === 'miss') state.combo = 0;
-    else {
+    if (grade === 'miss') {
+      state.combo = 0;
+      state.streak = 0;
+    } else {
       state.combo += 1;
+      state.streak += 1;
       if (state.combo > state.bestCombo) state.bestCombo = state.combo;
     }
     var gain = GROOVE_GAIN[grade];
-    if (note.kind === 'block') gain = grade === 'perfect' ? 3 : 0;
+    if (note.kind === 'block') gain = grade === 'perfect' && !note.decoy ? 3 : 0;
     state.groove = Math.min(GROOVE_MAX, state.groove + gain);
 
     if (note.kind === 'hit') {
@@ -238,10 +344,11 @@
         if (!t || !alive(t)) t = livingEnemies(state)[0];
         targets = t ? [t] : [];
       }
-      // Combo counted before this note, so the first note gets no bonus.
+      // Combo and streak counted before this note, so the first gets no bonus.
       var combo = grade === 'miss' ? 0 : state.combo - 1;
+      var power = note.power * (1 + (note.ramp || 0) * (grade === 'miss' ? 0 : state.streak - 1));
       targets.forEach(function (e) {
-        var dmg = Math.min(e.hp, noteDamage(note.power, grade, combo));
+        var dmg = Math.min(e.hp, noteDamage(power, grade, combo));
         e.hp -= dmg;
         events.push({ type: 'damage', side: 'enemy', id: e.uid, amount: dmg, grade: grade });
         if (e.hp <= 0) events.push({ type: 'ko', side: 'enemy', id: e.uid });
@@ -252,15 +359,29 @@
         h.hp += amt;
         events.push({ type: 'heal', side: 'hero', id: h.id, amount: amt, grade: grade });
       });
+    } else if (note.kind === 'shield') {
+      livingHeroes(state).forEach(function (h) {
+        var amt = healAmount(note.power, grade);
+        h.shield += amt;
+        events.push({ type: 'shield', side: 'hero', id: h.id, amount: amt, grade: grade });
+      });
     } else if (note.kind === 'block') {
       var attacker = findEnemy(state, note.attacker);
       if (!attacker || !alive(attacker)) return events;
       var hero = findHero(state, note.heroId);
       if (!hero || !alive(hero)) hero = livingHeroes(state)[0];
       if (!hero) return events;
-      var taken = Math.min(hero.hp, blockedDamage(note.raw, grade));
+      if (note.decoy && grade !== 'miss') {
+        events.push({ type: 'dodge', side: 'hero', id: hero.id, amount: 0, grade: grade });
+        return events;
+      }
+      // Pressing a decoy hurts as much as missing a real hit.
+      var raw = blockedDamage(note.raw, note.decoy ? 'miss' : grade);
+      var soaked = Math.min(hero.shield, raw);
+      hero.shield -= soaked;
+      var taken = Math.min(hero.hp, raw - soaked);
       hero.hp -= taken;
-      events.push({ type: 'block', side: 'hero', id: hero.id, amount: taken, grade: grade, attacker: attacker.uid });
+      events.push({ type: 'block', side: 'hero', id: hero.id, amount: taken, soaked: soaked, grade: grade, attacker: attacker.uid, fooled: !!note.decoy });
       if (hero.hp <= 0) events.push({ type: 'ko', side: 'hero', id: hero.id });
     }
     return events;
@@ -268,13 +389,16 @@
 
   return {
     HIT_MULT: HIT_MULT, BLOCK_TAKEN: BLOCK_TAKEN, GROOVE_GAIN: GROOVE_GAIN, GROOVE_MAX: GROOVE_MAX,
-    HEROES: HEROES, HERO_ORDER: HERO_ORDER, ENEMIES: ENEMIES, WAVES: WAVES,
+    HEROES: HEROES, ROSTER: ROSTER, DEFAULT_PARTY: DEFAULT_PARTY, PARTY_SIZE: PARTY_SIZE,
+    ENEMIES: ENEMIES, WAVES: WAVES, parsePattern: P,
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,
     healAmount: healAmount, blockedDamage: blockedDamage,
-    newGame: newGame, startWave: startWave, nextWave: nextWave, startPlayerTurn: startPlayerTurn,
+    validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave,
+    startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
     waveCleared: waveCleared, partyDown: partyDown, isLastWave: isLastWave,
-    canUse: canUse, findHero: findHero, findEnemy: findEnemy,
-    beginHeroAction: beginHeroAction, buildEnemyPhrase: buildEnemyPhrase, applyNote: applyNote
+    canUse: canUse, findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers,
+    beginHeroAction: beginHeroAction, finishHeroAction: finishHeroAction,
+    buildEnemyPhrase: buildEnemyPhrase, applyNote: applyNote
   };
 });

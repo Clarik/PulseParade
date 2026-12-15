@@ -146,3 +146,96 @@ test('calibration with no taps asks to try again', function () {
   assert.ok(h.els.screen.innerHTML.indexOf('Try again') >= 0);
   assert.equal(h.api.settings.offsetMs, 0);
 });
+
+test('title leads to hero select; pick three and march', function () {
+  var h = boot();
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="select"') >= 0);
+  h.api.actions.select();
+  assert.equal(h.game.mode, 'select');
+  assert.equal(h.game.pick.length, 3); // last party (default) is pre-picked
+  ['1', '2', '3'].forEach(function (k) { h.key(k); }); // untick all three
+  assert.equal(h.game.pick.length, 0);
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="start" disabled') >= 0);
+  ['4', '5', '6', '1'].forEach(function (k) { h.key(k); }); // the 4th pick is ignored
+  assert.deepEqual(Array.from(h.game.pick), ['brio', 'tamba', 'mira']);
+  h.api.actions.start();
+  assert.equal(h.game.mode, 'choose');
+  assert.deepEqual(Array.from(h.game.state.heroes, function (x) { return x.id; }), ['brio', 'tamba', 'mira']);
+  assert.deepEqual(JSON.parse(h.store['pulseParade.settings.v1']).party, ['brio', 'tamba', 'mira']);
+  h.key('3');
+  assert.equal(h.game.heroId, 'mira');
+});
+
+test('perfect play with the new band (holds, shields, stuns) wins', function () {
+  var h = boot();
+  h.api.actions.select();
+  ['1', '2', '3', '4', '5', '6'].forEach(function (k) { h.key(k); });
+  assert.deepEqual(Array.from(h.game.pick), ['brio', 'tamba', 'mira']);
+  h.api.actions.start();
+  var sawStun = false, sawShield = false, sawHold = false, sawDecoy = false;
+  for (var guard = 0; guard < 300 && h.game.mode !== 'victory'; guard++) {
+    if (h.game.mode === 'choose') {
+      h.key(h.game.state.groove >= 50 ? 'e' : 'q');
+      if (h.game.mode !== 'phrase') h.key('q');
+    }
+    if (h.game.mode === 'phrase') {
+      h.game.phrase.notes.forEach(function (n) {
+        if (n.hold) sawHold = true;
+        if (n.decoy) sawDecoy = true;
+        if (n.kind === 'shield') sawShield = true;
+      });
+      var notes = h.playPhrase(0);
+      notes.forEach(function (n) { assert.equal(n.grade, 'perfect'); });
+      if (h.game.state.enemies.some(function (e) { return e.stunned; })) sawStun = true;
+    } else if (h.game.mode === 'waveclear') h.api.actions.nextwave();
+    else if (h.game.mode === 'between') h.wait(0.1);
+    else if (h.game.mode === 'defeat') assert.fail('lost with perfect play');
+  }
+  assert.equal(h.game.mode, 'victory');
+  assert.ok(sawHold && sawShield && sawStun && sawDecoy, [sawHold, sawShield, sawStun, sawDecoy].join());
+});
+
+test('letting go of a hold early is a miss', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('x'); // wave 1 enemy turn has no holds; jump to a golem wave instead
+  h.playPhrase(0);
+  var C = h.sandbox.Combat;
+  C.startWave(h.game.state, 3); // golem slams first
+  h.key('x');
+  var hold = h.game.phrase.notes.filter(function (n) { return n.hold; })[0];
+  assert.ok(hold, 'golem phrase has a hold');
+  h.advanceTo(hold.time);
+  h.press(hold.lane);
+  assert.equal(hold.holding, true);
+  h.advanceTo(hold.time + 0.3);
+  h.release(hold.lane);
+  assert.equal(hold.grade, 'miss');
+  assert.equal(h.game.judgement.text, 'LET GO TOO EARLY');
+});
+
+test('pressing a fake note hurts; leaving it dodges', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.Combat.startWave(h.game.state, 4);
+  h.key('x');
+  var decoys = h.game.phrase.notes.filter(function (n) { return n.decoy; });
+  assert.equal(decoys.length, 2);
+  h.advanceTo(decoys[0].time);
+  h.press(decoys[0].lane);
+  assert.equal(decoys[0].grade, 'miss');
+  assert.equal(h.game.judgement.text, 'FAKED OUT');
+  h.advanceTo(decoys[1].time + 0.2);
+  assert.equal(decoys[1].grade, 'perfect');
+});
+
+test('a stunned enemy is shown and skips the enemy turn', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.game.state.enemies.forEach(function (e) { e.stunned = true; });
+  h.key('x');
+  assert.equal(h.game.mode, 'between');
+  assert.ok(h.game.banner.title.indexOf('stunned') > 0);
+  h.wait(1.5);
+  assert.equal(h.game.mode, 'choose');
+});

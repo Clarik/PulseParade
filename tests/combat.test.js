@@ -101,17 +101,46 @@ test('Soothing Peal heals living heroes up to their max', function () {
   assert.equal(s.heroes[1].hp, 95); // capped at max 95
 });
 
-test('enemy phrase: one block note per hit, one beat apart', function () {
+test('enemy phrase: each enemy plays its own pattern, one after another', function () {
   var s = C.newGame(7);
-  C.startWave(s, 1); // moth (1 hit) + slug (2 hits)
+  C.startWave(s, 1); // moth (flutter) + slug (off-beat)
   var notes = C.buildEnemyPhrase(s);
-  assert.equal(notes.length, 3);
-  assert.deepEqual(notes.map(function (n) { return n.beat; }), [0, 1, 2]);
+  assert.deepEqual(notes.map(function (n) { return n.beat; }), [0, 0.5, 2.5, 3.5]);
+  assert.equal(notes[0].lane, notes[1].lane); // flutter: same lane twice
+  assert.notEqual(notes[2].lane, notes[3].lane);
+  assert.ok(notes[0].tag.indexOf('FLUTTER') === 0);
+  assert.equal(notes[1].tag, null);
+  assert.ok(notes[2].tag.indexOf('OFF-BEAT') === 0);
   notes.forEach(function (n) {
     assert.equal(n.kind, 'block');
-    assert.ok(n.lane === 'L' || n.lane === 'R');
     assert.ok(C.findHero(s, n.heroId));
   });
+  // each enemy aims all its notes at one hero
+  assert.equal(notes[0].heroId, notes[1].heroId);
+});
+
+test('golem slams with a hold, wisp plays triplets, Lady Lull feints', function () {
+  var s = C.newGame(2);
+  s.enemies = [{ uid: 'golem0', type: 'golem', hp: 10, maxHp: 10 }, { uid: 'wisp1', type: 'wisp', hp: 10, maxHp: 10 },
+    { uid: 'lull2', type: 'lull', hp: 10, maxHp: 10 }];
+  var notes = C.buildEnemyPhrase(s);
+  assert.equal(notes[0].hold, 2);
+  assert.ok(Math.abs(notes[1].beat - 3) < 1e-9);
+  assert.ok(Math.abs(notes[2].beat - (3 + 1 / 3)) < 1e-9);
+  assert.ok(Math.abs(notes[3].beat - (3 + 2 / 3)) < 1e-9);
+  var lull = notes.filter(function (n) { return n.attacker === 'lull2'; });
+  assert.equal(lull[0].beat, 5);
+  assert.equal(lull.filter(function (n) { return n.decoy; }).length, 2);
+});
+
+test('pattern parser reads taps, holds, decoys and fractions', function () {
+  var p = C.parsePattern('0L 1.5R 2L:1.5 3Rx 2/3L');
+  assert.deepEqual(p[0], { beat: 0, lane: 'L' });
+  assert.deepEqual(p[1], { beat: 1.5, lane: 'R' });
+  assert.deepEqual(p[2], { beat: 2, lane: 'L', hold: 1.5 });
+  assert.deepEqual(p[3], { beat: 3, lane: 'R', decoy: true });
+  assert.ok(Math.abs(p[4].beat - 2 / 3) < 1e-9);
+  assert.throws(function () { C.parsePattern('0Q'); });
 });
 
 test('blocking reduces damage and can knock a hero out', function () {
@@ -119,11 +148,25 @@ test('blocking reduces damage and can knock a hero out', function () {
   var notes = C.buildEnemyPhrase(s);
   var hero = C.findHero(s, notes[0].heroId);
   C.applyNote(s, notes[0], 'great');
-  assert.equal(hero.hp, hero.maxHp - 6); // 22 * 0.25 = 5.5 -> 6
+  assert.equal(hero.hp, hero.maxHp - 3); // 10 * 0.25 = 2.5 -> 3
   hero.hp = 5;
   var ev = C.applyNote(s, Object.assign({}, notes[0], { heroId: hero.id }), 'miss');
   assert.equal(hero.hp, 0);
   assert.equal(ev[1].type, 'ko');
+});
+
+test('decoys: leaving one alone dodges, pressing it hurts in full', function () {
+  var s = C.newGame(3);
+  C.startWave(s, 4);
+  var decoy = C.buildEnemyPhrase(s).filter(function (n) { return n.decoy; })[0];
+  var hero = C.findHero(s, decoy.heroId);
+  var ev = C.applyNote(s, decoy, 'perfect');
+  assert.equal(ev[0].type, 'dodge');
+  assert.equal(hero.hp, hero.maxHp);
+  assert.equal(s.groove, 0); // no groove for dodging
+  ev = C.applyNote(s, decoy, 'miss');
+  assert.equal(ev[0].fooled, true);
+  assert.equal(hero.hp, hero.maxHp - 19);
 });
 
 test('a dead attacker does no damage', function () {
@@ -160,4 +203,93 @@ test('waves and party state checks', function () {
 test('seeded rng repeats', function () {
   var a = C.makeRng(42), b = C.makeRng(42);
   for (var i = 0; i < 5; i++) assert.equal(a(), b());
+});
+
+test('choose your own party; invalid parties fall back to the default', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira']);
+  assert.deepEqual(s.heroes.map(function (h) { return h.id; }), ['brio', 'tamba', 'mira']);
+  assert.deepEqual(C.newGame(1, ['brio', 'brio', 'mira']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
+  assert.deepEqual(C.newGame(1, ['brio']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
+  assert.equal(C.validParty(['kettle', 'nobody', 'mira']), false);
+  assert.equal(C.ROSTER.length, 6);
+});
+
+test('every hero has two skills with valid patterns', function () {
+  C.ROSTER.forEach(function (id) {
+    var h = C.HEROES[id];
+    ['attack', 'special'].forEach(function (k) {
+      var sk = h.skills[k];
+      assert.ok(sk.pattern.length >= 2, id + ' ' + k);
+      sk.pattern.forEach(function (p) { assert.ok(p.lane === 'L' || p.lane === 'R'); });
+    });
+  });
+});
+
+test('Crescendo grows with each hit in a row and resets on a miss', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira']);
+  s.groove = 50;
+  s.enemies[0].hp = s.enemies[0].maxHp = 9999;
+  var notes = C.beginHeroAction(s, 'brio', 'special', s.enemies[0].uid);
+  function hit(n, g) { return C.applyNote(s, n, g)[0].amount; }
+  var d1 = hit(notes[0], 'perfect');
+  var d2 = hit(notes[1], 'perfect');
+  var d3 = hit(notes[2], 'perfect');
+  assert.equal(d1, 11); // 7 * 1.5 = 10.5 -> 11
+  assert.ok(d2 > d1 && d3 > d2);
+  hit(notes[3], 'miss');
+  assert.equal(hit(notes[4], 'perfect'), 11);
+});
+
+test('Long Bow uses hold notes', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira']);
+  var notes = C.beginHeroAction(s, 'brio', 'attack', s.enemies[0].uid);
+  assert.ok(notes.every(function (n) { return n.hold > 0; }));
+});
+
+test('Shake Shield soaks enemy damage, then fades next turn', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira']);
+  s.groove = 40;
+  var notes = C.beginHeroAction(s, 'tamba', 'special', null);
+  notes.forEach(function (n) { C.applyNote(s, n, 'perfect'); });
+  s.heroes.forEach(function (h) { assert.equal(h.shield, 66); }); // 6 notes * 11
+  var hit = C.buildEnemyPhrase(s)[0];
+  var hero = C.findHero(s, hit.heroId);
+  var ev = C.applyNote(s, hit, 'miss');
+  assert.equal(ev[0].soaked, 10);
+  assert.equal(hero.hp, hero.maxHp);
+  assert.equal(hero.shield, 56);
+  C.startPlayerTurn(s);
+  assert.equal(hero.shield, 0);
+});
+
+test('Stagger Blast stuns only when every note is Great or better', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'mira']);
+  s.groove = 80;
+  var target = s.enemies[1];
+  var notes = C.beginHeroAction(s, 'mira', 'special', target.uid);
+  notes.forEach(function (n) { n.grade = 'great'; });
+  notes[0].grade = 'good';
+  assert.deepEqual(C.finishHeroAction(s, notes), []);
+  notes[0].grade = 'perfect';
+  var ev = C.finishHeroAction(s, notes);
+  assert.equal(ev[0].type, 'stun');
+  assert.equal(target.stunned, true);
+  assert.deepEqual(C.stunnedSkippers(s).map(function (e) { return e.uid; }), [target.uid]);
+  // The stunned enemy skips this enemy turn, then recovers.
+  var phrase = C.buildEnemyPhrase(s);
+  assert.ok(phrase.every(function (n) { return n.attacker !== target.uid; }));
+  assert.equal(target.stunned, false);
+  // Just recovered: a second clean blast is resisted.
+  assert.equal(C.finishHeroAction(s, notes)[0].type, 'resist');
+  assert.equal(target.stunned, false);
+  assert.ok(C.buildEnemyPhrase(s).some(function (n) { return n.attacker === target.uid; }));
+  // After attacking once it can be stunned again.
+  assert.equal(C.finishHeroAction(s, notes)[0].type, 'stun');
+});
+
+test('finishHeroAction does nothing for skills without a stun', function () {
+  var s = C.newGame(1);
+  var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
+  notes.forEach(function (n) { n.grade = 'perfect'; });
+  assert.deepEqual(C.finishHeroAction(s, notes), []);
 });

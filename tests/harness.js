@@ -120,13 +120,19 @@ function boot() {
     press: function (lane) { api.onPress(lane, perf.now); },
     key: function (k) { sandbox.on_keydown({ key: k, timeStamp: perf.now, repeat: false, preventDefault: function () {} }); },
     // Play the current phrase, hitting each note `err` seconds late (null = never press).
+    // Holds are held to their end; decoys are left alone.
+    release: function (lane) { api.onRelease(lane, perf.now); },
     playPhrase: function (err) {
       var notes = h.game.phrase.notes.slice().sort(function (a, b) { return a.time - b.time; });
       notes.forEach(function (n) {
-        if (n.judged) return;
-        if (err === null) return;
+        if (n.judged || n.decoy || err === null) return;
         h.advanceTo(n.time + err);
-        if (!n.judged) h.press(n.lane);
+        if (n.judged) return;
+        h.press(n.lane);
+        if (n.hold) {
+          h.advanceTo(n.endTime - 0.02 + err);
+          h.release(n.lane);
+        }
       });
       var end = h.game.phrase ? h.game.phrase.end : 0;
       h.advanceTo(end + 0.5);

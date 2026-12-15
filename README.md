@@ -10,12 +10,15 @@ land on the beat, the harder you hit and the less you get hurt.
 Double-click `index.html`. No install, no server, no internet needed.
 Works with a keyboard, a mouse or a touch screen. Sound on.
 
+Start the parade, pick 3 of the 6 heroes (click or keys 1-6), then March!
+
 ## Controls
 
 | Key | What it does |
 | --- | --- |
-| **F** (or D) | Left lane note (orange) |
-| **J** (or K) | Right lane note (blue) |
+| **F** (or D) | Left lane note (orange). Keep holding for long notes |
+| **J** (or K) | Right lane note (blue). Keep holding for long notes |
+| **1-6** | Pick heroes on the band select screen |
 | **1 2 3** | Pick Kettle, Reed or Chime |
 | **Q** | Attack |
 | **E** | Special (costs 50 groove) |
@@ -45,15 +48,40 @@ for mouse and touch.
 5. Clear a wave and the band rests: everyone heals 30% and fallen heroes get
    back up. Lose, and you can retry the same wave.
 
-### The band
+### Note types
 
-- **Kettle**, drummer: Thump (one enemy), Thunder Roll (one enemy, big).
-- **Reed**, piper: Gust Trill (all enemies), Echo Storm (all enemies, big).
-- **Chime**, bell keeper: Ding (one enemy), Soothing Peal (heals the band).
+- **Tap**: a circle. Hit it on the beat.
+- **Hold**: a circle with a long bar. Press on the beat and keep holding
+  until the bar ends. Letting go early counts as a miss.
+- **Fake**: grey, dashed and crossed out. Don't press it. Leaving it alone
+  dodges; pressing it hits you as hard as a missed block.
+
+### The band (pick 3)
+
+| Hero | Attack (Q) | Special (E) |
+| --- | --- | --- |
+| **Kettle**, drummer | Thump: one enemy | Thunder Roll (50): one enemy, big |
+| **Reed**, piper | Gust Trill: all enemies | Echo Storm (50): all enemies, big |
+| **Chime**, bell keeper | Ding: one enemy | Soothing Peal (50): heals the band |
+| **Brio**, fiddler | Long Bow: two held notes | Crescendo (50): each hit in a row adds +25% power |
+| **Tamba**, tambourinist | Jingle: one enemy | Shake Shield (40): shields soak enemy hits until your next turn |
+| **Mira**, horn player | Blare: one enemy | Stagger Blast (40): if every note is Great or better, the enemy skips its next attack |
+
+A stunned enemy can't be stunned again until it has attacked once.
 
 ### The Hush
 
-Mumblemoth, Static Slug, Mute Golem, and Lady Lull at the end of wave 5.
+Each enemy attacks with its own rhythm, and a red tag over its first note
+tells you what is coming:
+
+| Enemy | Attack |
+| --- | --- |
+| **Mumblemoth** | Flutter: two quick taps in one lane |
+| **Static Slug** | Crackle: two hits between the beats |
+| **Tremble Wisp** | Shiver: three hits inside one beat |
+| **Mute Golem** | Slam: one long hold, very heavy |
+| **Lady Lull** (boss) | Feint: real hits mixed with fakes |
+
 The music speeds up every wave (100 to 124 BPM).
 
 ## Timing calibration
@@ -84,5 +112,5 @@ npm test
 
 Covers timing grades, damage math, blocking, the music scheduler (with a fake
 audio clock), a headless run of the whole game from title to victory, and a
-balance check that a skilled player always wins while a player who misses
-half the notes loses.
+balance check that a skilled player wins with every possible band while a
+player who misses half the notes loses.

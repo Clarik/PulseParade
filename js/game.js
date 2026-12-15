@@ -37,7 +37,7 @@
   music.setVolume(settings.volume);
 
   var game = {
-    mode: 'title',       // title | calibrate | choose | phrase | between | waveclear | victory | defeat
+    mode: 'title',       // title | select | calibrate | choose | phrase | between | waveclear | victory | defeat
     paused: false,
     state: null,         // Combat state
     heroId: null,        // hero picked in the menu
@@ -49,16 +49,19 @@
     banner: null,
     anims: {},           // per combatant: { bump, flash, ko } (performance.now() ms)
     padLit: { L: 0, R: 0 },
-    calib: null
+    padHeld: { L: false, R: false },
+    calib: null,
+    pick: []            // heroes ticked on the select screen
   };
 
   // ---- Settings -----------------------------------------------------------------
 
   function loadSettings() {
-    var s = { offsetMs: 0, volume: 0.8, hints: true };
+    var s = { offsetMs: 0, volume: 0.8, hints: true, party: C.DEFAULT_PARTY.slice() };
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
+      if (!C.validParty(s.party)) s.party = C.DEFAULT_PARTY.slice();
     } catch (e) { /* storage blocked: use defaults */ }
     return s;
   }
@@ -111,17 +114,58 @@
       '<h1>PULSE PARADE</h1>' +
       '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
       'The closer you land on the beat, the harder your heroes hit.</p>' +
-      '<div class="buttons"><button class="primary" data-action="start">Start the parade</button>' +
+      '<div class="buttons"><button class="primary" data-action="select">Start the parade</button>' +
       '<button data-action="calibrate">Calibrate timing</button></div>' +
       settingsHtml() +
       '<p style="opacity:.6;font-size:.85em">If hits feel early or late, calibrate once or move the offset.</p>'
     );
   }
 
+  // ---- Hero select -------------------------------------------------------------------
+
+  function showSelect() {
+    music.init();
+    game.mode = 'select';
+    game.state = null;
+    hideMenu();
+    music.stop();
+    if (!C.validParty(game.pick)) game.pick = settings.party.slice();
+    renderSelect();
+  }
+
+  function renderSelect() {
+    var cards = C.ROSTER.map(function (id, i) {
+      var h = C.HEROES[id];
+      var on = game.pick.indexOf(id) >= 0;
+      var a = h.skills.attack, sp = h.skills.special;
+      return '<button class="hero-card' + (on ? ' on' : '') + '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
+        '<span class="num">' + (i + 1) + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
+        '<span class="blurb">' + h.blurb + '</span>' +
+        '<span class="sk">Q ' + a.name + ': ' + skillTargetText(a) + '</span>' +
+        '<span class="sk">E ' + sp.name + ' (' + sp.cost + '): ' + skillText(sp) + '</span></button>';
+    }).join('');
+    var ready = game.pick.length === C.PARTY_SIZE;
+    showScreen(
+      '<h2>Pick your band</h2>' +
+      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-6). Picked: ' + game.pick.length + ' / ' + C.PARTY_SIZE + '</p>' +
+      '<div class="roster">' + cards + '</div>' +
+      '<div class="buttons"><button class="primary" data-action="start"' + (ready ? '' : ' disabled') + '>March!</button>' +
+      '<button data-action="title">Back</button></div>'
+    );
+  }
+
+  function togglePick(id) {
+    var i = game.pick.indexOf(id);
+    if (i >= 0) game.pick.splice(i, 1);
+    else if (game.pick.length < C.PARTY_SIZE) game.pick.push(id);
+    renderSelect();
+  }
+
   function startGame() {
     music.init();
     hideScreen();
-    game.state = C.newGame();
+    if (C.validParty(game.pick)) { settings.party = game.pick.slice(); saveSettings(); }
+    game.state = C.newGame(undefined, settings.party);
     game.floaters = [];
     game.anims = {};
     startWaveMusic();
@@ -161,6 +205,7 @@
       '<p class="big">Lady Lull is silenced and the festival plays on.</p>' +
       statsHtml() +
       '<div class="buttons"><button class="primary" data-action="start">Play again</button>' +
+      '<button data-action="select">Change band</button>' +
       '<button data-action="title">Title</button></div>'
     );
   }
@@ -293,7 +338,17 @@
 
   function skillTargetText(skill) {
     if (skill.kind === 'heal') return 'heals the band';
-    return skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
+    if (skill.kind === 'shield') return 'shields the band';
+    var t = skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
+    if (skill.pattern.some(function (p) { return p.hold; })) t += ', hold notes';
+    return t;
+  }
+
+  // Longer description for specials with a twist.
+  function skillText(skill) {
+    if (skill.ramp) return 'grows with every hit in a row';
+    if (skill.stun) return 'all Great or better stuns';
+    return skillTargetText(skill);
   }
 
   function renderMenu() {
@@ -310,7 +365,7 @@
       var usable = C.canUse(s, game.heroId, key);
       var extra = sk.cost ? sk.cost + ' groove, ' : '';
       return '<button data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
-        (key === 'attack' ? 'Q' : 'E') + ' &middot; ' + sk.name + '<small>' + extra + skillTargetText(sk) + '</small></button>';
+        (key === 'attack' ? 'Q' : 'E') + ' &middot; ' + sk.name + '<small>' + extra + skillText(sk) + '</small></button>';
     }).join('');
     var target = C.findEnemy(s, game.targetUid);
     menuEl.innerHTML =
@@ -359,8 +414,17 @@
   }
 
   function startEnemyTurn() {
+    var stunned = C.stunnedSkippers(game.state).map(function (e) { return e.name; });
     var pattern = C.buildEnemyPhrase(game.state);
-    startPhrase(pattern, 'enemy', 'The Hush strikes!', 'Hit the red notes on the beat to block');
+    if (!pattern.length) {
+      showBanner(stunned.join(' and ') + ' stunned!', 'No attacks this turn');
+      C.startPlayerTurn(game.state);
+      later(1200, enterChoose);
+      return;
+    }
+    var sub = 'Block on the beat. Hold long notes, skip grey ones';
+    if (stunned.length) sub = stunned.join(' and ') + ' stunned! ' + sub;
+    startPhrase(pattern, 'enemy', 'The Hush strikes!', sub);
   }
 
   // ---- Phrases (the rhythm part) ----------------------------------------------------
@@ -373,8 +437,7 @@
     var notes = R.scheduleNotes(pattern, start, music.bpm);
     music.tick(start - 2 * spb, false);
     music.tick(start - spb, false);
-    var end = notes.reduce(function (m, n) { return Math.max(m, n.time); }, start);
-    game.phrase = { notes: notes, kind: kind, end: end };
+    game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';
     showBanner(title, sub);
   }
@@ -385,12 +448,14 @@
     var p = game.phrase;
     var now = music.audibleTime();
     R.expireNotes(p.notes, now - offsetSec()).forEach(resolveNote);
+    R.updateHolds(p.notes, now - offsetSec()).forEach(resolveNote);
     if (R.allJudged(p.notes) && now > p.end + 0.35) endPhrase();
   }
 
   function onPress(lane, perfMs) {
     if (game.paused) return;
     game.padLit[lane] = performance.now();
+    game.padHeld[lane] = true;
     if (!music.ctx) return;
     music.laneHit(lane);
     if (game.mode === 'calibrate' && game.calib) {
@@ -400,15 +465,26 @@
     if (game.mode !== 'phrase') return;
     var t = music.perfToContext(perfMs) - offsetSec();
     var note = R.judgePress(game.phrase.notes, lane, t);
+    if (!note) return;
+    if (note.judged) resolveNote(note);
+    else game.judgement = { grade: note.pressGrade, at: performance.now(), text: 'HOLD...' };
+  }
+
+  function onRelease(lane, perfMs) {
+    game.padHeld[lane] = false;
+    if (game.paused || game.mode !== 'phrase' || !music.ctx) return;
+    var note = R.releasePress(game.phrase.notes, lane, music.perfToContext(perfMs) - offsetSec());
     if (note) resolveNote(note);
   }
 
   function resolveNote(note) {
     var events = C.applyNote(game.state, note, note.grade);
     var nowMs = performance.now();
-    game.judgement = { grade: note.grade, at: nowMs };
+    var label = note.decoy ? (note.grade === 'miss' ? 'FAKED OUT' : 'DODGED') : null;
+    if (note.hold && note.grade === 'miss') label = 'LET GO TOO EARLY';
+    game.judgement = { grade: note.grade, at: nowMs, text: label };
     music.gradeSound(note.grade, note.kind);
-    if (note.kind === 'hit' || note.kind === 'heal') anim(note.actor).bump = nowMs;
+    if (note.kind !== 'block') anim(note.actor).bump = nowMs;
     if (note.kind === 'block') anim(note.attacker).bump = nowMs;
     events.forEach(function (e) {
       var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
@@ -418,9 +494,15 @@
         floater(pos.x, pos.y - 60, e.amount ? '-' + e.amount : 'miss', e.amount ? '#ffffff' : '#ff6b6b');
       } else if (e.type === 'heal') {
         if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081');
+      } else if (e.type === 'shield') {
+        if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount + ' shield', '#8fd3ff');
+      } else if (e.type === 'dodge') {
+        floater(pos.x, pos.y - 60, 'DODGE', '#c9bde6');
+      } else if (e.type === 'stun') {
+        floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
       } else if (e.type === 'block') {
         if (e.amount) { anim(e.id).flash = nowMs; floater(pos.x, pos.y - 60, '-' + e.amount, '#ff8f8f'); }
-        else floater(pos.x, pos.y - 60, 'BLOCK', '#ffe066');
+        else floater(pos.x, pos.y - 60, e.soaked ? 'SHIELD' : 'BLOCK', '#ffe066');
       } else if (e.type === 'ko') {
         anim(e.id).ko = nowMs;
       }
@@ -429,6 +511,7 @@
 
   function endPhrase() {
     var kind = game.phrase.kind;
+    if (kind === 'hero') showEvents(C.finishHeroAction(game.state, game.phrase.notes));
     game.phrase = null;
     var s = game.state;
     if (C.partyDown(s)) { later(600, showDefeat); return; }
@@ -441,6 +524,14 @@
     } else {
       later(450, startEnemyTurn);
     }
+  }
+
+  function showEvents(events) {
+    events.forEach(function (e) {
+      var pos = enemyPos(e.id);
+      if (e.type === 'stun' && pos) floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
+      if (e.type === 'resist' && pos) floater(pos.x, pos.y - 90, 'RESISTED', '#c9bde6');
+    });
   }
 
   function later(ms, fn) {
@@ -463,7 +554,9 @@
   // ---- Positions -------------------------------------------------------------------------
 
   function heroPos(id) {
-    var i = C.HERO_ORDER.indexOf(id);
+    if (!game.state) return null;
+    var i = -1;
+    game.state.heroes.forEach(function (h, k) { if (h.id === id) i = k; });
     if (i < 0) return null;
     return { x: 120 + i * 120, y: GROUND_Y - (i % 2) * 18 };
   }
@@ -636,6 +729,15 @@
     drawInstrument(h.id);
     g.restore();
 
+    if (h.shield > 0 && !down) {
+      g.strokeStyle = '#8fd3ffaa'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(x, y - 22, 46, 62, 0, 0, Math.PI * 2); g.stroke();
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = '#8fd3ff';
+      g.fillText('shield ' + h.shield, p.x, p.y - 92);
+    }
+
     g.font = 'bold 14px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
@@ -651,6 +753,31 @@
       g.beginPath(); g.ellipse(22, -6, 16, 6, 0, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#f1e3c8'; g.lineWidth = 3;
       g.beginPath(); g.moveTo(10, -18); g.lineTo(30, -30); g.stroke();
+    } else if (id === 'brio') {
+      // fiddle and bow
+      g.fillStyle = '#8b4a2b';
+      g.beginPath(); g.ellipse(22, -10, 10, 15, 0.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#3a2416'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(14, -22); g.lineTo(2, -38); g.stroke();
+      g.strokeStyle = '#e8dcc0'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(4, 6); g.lineTo(44, -26); g.stroke();
+    } else if (id === 'tamba') {
+      // tambourine ring with jingles
+      g.strokeStyle = '#a5651f'; g.lineWidth = 5;
+      g.beginPath(); g.arc(26, -10, 14, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#e9e1c9';
+      g.beginPath(); g.arc(26, -10, 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffd34d';
+      for (var j = 0; j < 5; j++) {
+        var ang = j * Math.PI * 2 / 5;
+        g.beginPath(); g.arc(26 + Math.cos(ang) * 14, -10 + Math.sin(ang) * 14, 3, 0, Math.PI * 2); g.fill();
+      }
+    } else if (id === 'mira') {
+      // horn: tube into a bell
+      g.strokeStyle = '#e0b040'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(8, -34); g.quadraticCurveTo(26, -30, 30, -16); g.stroke();
+      g.fillStyle = '#f2c94c';
+      g.beginPath(); g.moveTo(24, -18); g.lineTo(46, -2); g.lineTo(34, 8); g.closePath(); g.fill();
     } else if (id === 'reed') {
       g.strokeStyle = '#d9b26a'; g.lineWidth = 5;
       g.beginPath(); g.moveTo(8, -36); g.lineTo(44, -14); g.stroke();
@@ -706,6 +833,18 @@
       g.strokeStyle = '#e8f37a'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 2); g.lineTo(14, 12); g.lineTo(24, 4); g.stroke();
       drawEyes(-26, 0, 5);
+    } else if (e.type === 'wisp') {
+      // A trembling flame of cold light.
+      var sh = Math.sin(t * 22) * 2;
+      g.globalAlpha = alpha * 0.85;
+      g.beginPath();
+      g.moveTo(sh, -50 + bob);
+      g.quadraticCurveTo(30, -20 + bob, 22 + sh, 10 + bob);
+      g.quadraticCurveTo(0, 30 + bob, -22 - sh, 10 + bob);
+      g.quadraticCurveTo(-30, -20 + bob, sh, -50 + bob);
+      g.fill();
+      g.globalAlpha = alpha;
+      drawEyes(0, -6 + bob, 5);
     } else if (e.type === 'golem') {
       roundRect(-40, -56, 80, 90, 12); g.fill();
       g.strokeStyle = '#00000044'; g.lineWidth = 2;
@@ -723,6 +862,15 @@
       drawEyes(0, -64 + bob, 6);
     }
     g.restore();
+
+    if (e.hp > 0 && e.stunned) {
+      g.fillStyle = '#ffe066';
+      for (var k = 0; k < 3; k++) {
+        var ang = nowMs / 300 + k * Math.PI * 2 / 3;
+        var sx = p.x + Math.cos(ang) * 28, sy = p.y - 80 * s + Math.sin(ang) * 8;
+        g.beginPath(); g.arc(sx, sy, 4, 0, Math.PI * 2); g.fill();
+      }
+    }
 
     if (e.hp > 0) {
       if (game.mode === 'choose' && e.uid === game.targetUid && !game.paused) {
@@ -774,7 +922,7 @@
       var y = LANE_Y[lane];
       g.strokeStyle = '#ffffff18'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(hw.left + 60, y); g.lineTo(hw.right - 10, y); g.stroke();
-      var lit = performance.now() - game.padLit[lane] < 110;
+      var lit = game.padHeld[lane] || performance.now() - game.padLit[lane] < 110;
       g.fillStyle = lit ? LANE_COLOR[lane] + '88' : '#00000055';
       g.beginPath(); g.arc(HIT_X, y, 26 + pulse * 3, 0, Math.PI * 2); g.fill();
       g.strokeStyle = LANE_COLOR[lane]; g.lineWidth = 3;
@@ -786,16 +934,59 @@
     });
 
     if (game.phrase) {
-      game.phrase.notes.forEach(function (n) {
+      // Draw later notes first so the next note is on top.
+      game.phrase.notes.slice().reverse().forEach(function (n) {
         if (n.judged) return;
         var x = HIT_X + (n.time - t) * SPEED;
-        if (x > hw.right + 20 || x < hw.left) return;
+        if (x > hw.right + 20) return;
+        if (n.hold) {
+          var x2 = Math.min(hw.right, HIT_X + (n.endTime - t) * SPEED);
+          if (n.holding) x = HIT_X;
+          drawHoldBar(n, x, x2, LANE_Y[n.lane]);
+        }
+        if (x < hw.left) return;
         drawNote(n, x, LANE_Y[n.lane]);
+        if (n.tag) drawTag(n.tag, x);
       });
     }
   }
 
+  function drawHoldBar(n, x1, x2, y) {
+    if (x2 <= x1) return;
+    g.fillStyle = LANE_COLOR[n.lane] + (n.holding ? 'cc' : '66');
+    roundRect(x1, y - 11, x2 - x1, 22, 11); g.fill();
+    g.strokeStyle = n.kind === 'block' ? '#ff5c5c' : '#ffffffaa';
+    g.lineWidth = 2;
+    roundRect(x1, y - 11, x2 - x1, 22, 11); g.stroke();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(x2, y, 6, 0, Math.PI * 2); g.fill();
+  }
+
+  // The tell above an enemy's first note, e.g. "SLAM: hold it!".
+  function drawTag(text, x) {
+    g.font = 'bold 13px Trebuchet MS, sans-serif';
+    var m = g.measureText(text);
+    var w = m && m.width ? m.width : text.length * 7;
+    var tx = Math.max(HIGHWAY.left + 4, Math.min(x - w / 2 - 6, HIGHWAY.right - w - 16));
+    g.fillStyle = '#ff5c5cdd';
+    roundRect(tx, HIGHWAY.top + 2, w + 12, 18, 9); g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'left';
+    g.fillText(text, tx + 6, HIGHWAY.top + 15);
+  }
+
   function drawNote(n, x, y) {
+    if (n.decoy) {
+      // A fake: grey, dashed, crossed. Let it pass.
+      g.fillStyle = '#6d6680';
+      g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#c9c3d8'; g.lineWidth = 3;
+      if (g.setLineDash) g.setLineDash([5, 5]);
+      g.beginPath(); g.arc(x, y, 21, 0, Math.PI * 2); g.stroke();
+      if (g.setLineDash) g.setLineDash([]);
+      g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke();
+      return;
+    }
     var color = LANE_COLOR[n.lane];
     g.fillStyle = color;
     g.beginPath(); g.arc(x, y, 19, 0, Math.PI * 2); g.fill();
@@ -812,6 +1003,10 @@
     } else if (n.kind === 'heal') {
       g.fillStyle = '#ffffff';
       g.fillRect(x - 3, y - 10, 6, 20); g.fillRect(x - 10, y - 3, 20, 6);
+    } else if (n.kind === 'shield') {
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.moveTo(x, y - 11); g.lineTo(x + 9, y - 6); g.lineTo(x + 7, y + 5); g.lineTo(x, y + 11);
+      g.lineTo(x - 7, y + 5); g.lineTo(x - 9, y - 6); g.closePath(); g.fill();
     } else {
       g.strokeStyle = '#ffffffaa';
       g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.stroke();
@@ -842,7 +1037,7 @@
     g.font = 'bold ' + Math.round(30 + (1 - k) * 8) + 'px Trebuchet MS, sans-serif';
     g.textAlign = 'left';
     g.fillStyle = GRADE_COLOR[j.grade];
-    g.fillText(GRADE_TEXT[j.grade], HIT_X + 45, HIGHWAY.top - 10);
+    g.fillText(j.text || GRADE_TEXT[j.grade], HIT_X + 45, HIGHWAY.top - 10);
     g.globalAlpha = 1;
   }
 
@@ -886,7 +1081,8 @@
       }
     }
     padEls.forEach(function (el) {
-      el.classList.toggle('lit', performance.now() - game.padLit[el.getAttribute('data-lane')] < 110);
+      var lane = el.getAttribute('data-lane');
+      el.classList.toggle('lit', game.padHeld[lane] || performance.now() - game.padLit[lane] < 110);
     });
     draw();
     requestAnimationFrame(frame);
@@ -896,6 +1092,8 @@
 
   var actions = {
     start: startGame,
+    select: showSelect,
+    pick: function (el) { togglePick(el.getAttribute('data-id')); },
     calibrate: startCalibration,
     title: function () { game.paused = false; music.resume(); showTitle(); },
     resume: resume,
@@ -939,7 +1137,11 @@
   padEls.forEach(function (el) {
     el.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
       onPress(el.getAttribute('data-lane'), e.timeStamp);
+    });
+    ['pointerup', 'pointercancel'].forEach(function (type) {
+      el.addEventListener(type, function (e) { onRelease(el.getAttribute('data-lane'), e.timeStamp); });
     });
   });
 
@@ -972,13 +1174,22 @@
       if (primary) { e.preventDefault(); primary.click(); }
       return;
     }
+    if (game.mode === 'select' && /^[1-6]$/.test(k)) { togglePick(C.ROSTER[parseInt(k, 10) - 1]); return; }
     if (game.mode !== 'choose' || game.paused) return;
-    if (k === '1' || k === '2' || k === '3') selectHero(C.HERO_ORDER[parseInt(k, 10) - 1]);
+    if (k === '1' || k === '2' || k === '3') {
+      var h = game.state.heroes[parseInt(k, 10) - 1];
+      if (h) selectHero(h.id);
+    }
     else if (k === 'q') useSkill('attack');
     else if (k === 'e') useSkill('special');
     else if (k === 'arrowleft') { e.preventDefault(); cycleTarget(-1); }
     else if (k === 'arrowright') { e.preventDefault(); cycleTarget(1); }
     else if (k === 'x') endTurn();
+  });
+
+  window.addEventListener('keyup', function (e) {
+    var lane = KEY_LANES[e.key.toLowerCase()];
+    if (lane) onRelease(lane, e.timeStamp);
   });
 
   document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
@@ -990,5 +1201,5 @@
   requestAnimationFrame(frame);
 
   // Exposed for the smoke test and for poking around in the console.
-  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress };
+  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease };
 })();
