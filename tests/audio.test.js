@@ -87,6 +87,7 @@ test('perfToContext uses getOutputTimestamp when it is available', function () {
   var sb = load(perf);
   var m = new sb.Music();
   m.init();
+  m.ctx.currentTime = 3.12;
   m.ctx.getOutputTimestamp = function () { return { contextTime: 3.0, performanceTime: 9900 }; };
   // 100 ms after the timestamp -> 3.1 s on the context clock
   assert.ok(Math.abs(m.perfToContext(10000) - 3.1) < 1e-9);
@@ -115,4 +116,15 @@ test('the clock stands still while suspended', function () {
   perf.value = 20000;
   assert.equal(m.audibleTime(), a);
   assert.ok(Math.abs(a - 3.98) < 1e-9);
+});
+
+test('a stale output timestamp is ignored', function () {
+  var perf = { value: 60000 };
+  var sb = load(perf);
+  var m = new sb.Music();
+  m.init();
+  m.ctx.currentTime = 4.0;
+  // Timestamp from before a long pause: would put the clock ~56 s ahead.
+  m.ctx.getOutputTimestamp = function () { return { contextTime: 3.9, performanceTime: 4000 }; };
+  assert.ok(Math.abs(m.audibleTime() - (4.0 - 0.02)) < 1e-9);
 });

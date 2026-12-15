@@ -86,13 +86,17 @@
     var latency = ctx.outputLatency || ctx.baseLatency || 0;
     // While paused the clock stands still.
     if (ctx.state !== 'running') return ctx.currentTime - latency;
+    var fallback = ctx.currentTime - latency - (performance.now() - perfMs) / 1000;
     if (ctx.getOutputTimestamp) {
       var ts = ctx.getOutputTimestamp();
       if (ts && ts.performanceTime > 0) {
-        return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+        var t = ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+        // A stale timestamp (for example just after unpausing) can be far off;
+        // only trust it when it is close to the simple estimate.
+        if (Math.abs(t - fallback) < 0.25) return t;
       }
     }
-    return ctx.currentTime - latency - (performance.now() - perfMs) / 1000;
+    return fallback;
   };
 
   Music.prototype.secondsPerBeat = function () { return 60 / this.bpm; };
