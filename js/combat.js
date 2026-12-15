@@ -197,17 +197,25 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 850, damage: 25, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
-      attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') }
+      name: 'Lady Lull', maxHp: 1500, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
+      // Second phase from half HP: the music speeds up and she adds Grand
+      // Hush, a long hold in one lane while hits (and a fake) come in the other.
+      // From then on she alternates it with Feint, Grand Hush first.
+      phase2: {
+        at: 0.5, tempoUp: 12,
+        attack: { name: 'Grand Hush', tag: 'GRAND HUSH: hold on, tap the other lane', pattern: P('0L:3 0.5R 1R 1.5Rx 2.5R') }
+      }
     }
   };
+  var PHASE_TWO = 2;
 
   var WAVES = [
     { bpm: 100, enemies: ['moth', 'moth'] },
     { bpm: 106, enemies: ['moth', 'slug'] },
     { bpm: 112, enemies: ['wisp', 'slug', 'wisp'] },
     { bpm: 118, enemies: ['golem', 'wisp', 'moth'] },
-    { bpm: 124, enemies: ['lull', 'slug'] }
+    { bpm: 124, enemies: ['lull'] }
   ];
 
   // Custom battle: pick 1 to 3 foes of any kind, with at most one boss.
@@ -355,10 +363,16 @@
   function partyDown(state) { return livingHeroes(state).length === 0; }
   function isLastWave(state) { return state.wave === state.waves.length - 1; }
 
-  // The wave being fought, with its tempo and song.
+  // The wave being fought, with its tempo and song. A living boss in its
+  // second phase speeds the music up.
   function currentWave(state) {
     var w = state.waves[state.wave];
-    return { bpm: w.bpm, song: w.song === undefined ? state.wave : w.song, enemies: w.enemies };
+    var up = 0;
+    livingEnemies(state).forEach(function (e) {
+      var p2 = ENEMIES[e.type].phase2;
+      if (p2 && e.phase === PHASE_TWO) up = Math.max(up, p2.tempoUp);
+    });
+    return { bpm: w.bpm + up, song: w.song === undefined ? state.wave : w.song, enemies: w.enemies };
   }
 
   // New player turn: everyone may act again; shields from last turn fade.
@@ -518,16 +532,17 @@
       if (e.stunned) { e.stunned = false; e.stunImmune = true; return; }
       e.stunImmune = false;
       var d = ENEMIES[e.type];
+      var attack = attackOf(e);
       var heroes = livingHeroes(state);
       var target = heroes[Math.floor(state.rng() * heroes.length)];
       var mirror = state.rng() < 0.5;
       var end = 0;
-      d.attack.pattern.forEach(function (p, i) {
+      attack.pattern.forEach(function (p, i) {
         var lane = mirror ? (p.lane === 'L' ? 'R' : 'L') : p.lane;
         notes.push({
           beat: cursor + p.beat, lane: lane, hold: p.hold, decoy: !!p.decoy, kind: 'block',
           attacker: e.uid, heroId: target ? target.id : null, raw: d.damage,
-          tag: i === 0 ? d.attack.tag : null
+          tag: i === 0 ? attack.tag : null
         });
         end = Math.max(end, p.beat + (p.hold || 0));
       });
@@ -536,6 +551,16 @@
       if (d.shifts) e.nextElement = nextElement(e.element);
     });
     return notes;
+  }
+
+  // The attack this enemy plays next. A boss in its second phase alternates
+  // its signature attack with its usual one, signature first.
+  function attackOf(e) {
+    var d = ENEMIES[e.type];
+    if (e.phase !== PHASE_TWO || !d.phase2) return d.attack;
+    var sig = (e.phaseTurns || 0) % 2 === 0;
+    e.phaseTurns = (e.phaseTurns || 0) + 1;
+    return sig ? d.phase2.attack : d.attack;
   }
 
   function nextElement(el) {
@@ -569,6 +594,16 @@
     e.hp -= dmg;
     events.push({ type: 'damage', side: 'enemy', id: e.uid, amount: dmg, grade: grade, edge: edge });
     if (e.hp <= 0) events.push({ type: 'ko', side: 'enemy', id: e.uid });
+    else checkPhase(e, events);
+  }
+
+  // A boss with a second phase enters it once its HP falls to the mark.
+  function checkPhase(e, events) {
+    var p2 = ENEMIES[e.type].phase2;
+    if (!p2 || e.phase === PHASE_TWO || e.hp > e.maxHp * p2.at) return;
+    e.phase = PHASE_TWO;
+    e.phaseTurns = 0;
+    events.push({ type: 'phase', side: 'enemy', id: e.uid, phase: PHASE_TWO });
   }
 
   // Apply one judged note to the battle. Returns events for the UI:
@@ -659,7 +694,7 @@
     HEROES: HEROES, ROSTER: ROSTER, DEFAULT_PARTY: DEFAULT_PARTY, PARTY_SIZE: PARTY_SIZE,
     ENEMIES: ENEMIES, WAVES: WAVES, parsePattern: P,
     ENEMY_ORDER: ENEMY_ORDER, MAX_FOES: MAX_FOES, validFoes: validFoes, randomFoes: randomFoes,
-    customWave: customWave, currentWave: currentWave,
+    customWave: customWave, currentWave: currentWave, PHASE_TWO: PHASE_TWO,
     ELEMENTS: ELEMENTS, ELEMENT_ORDER: ELEMENT_ORDER, ADVANTAGE: ADVANTAGE, DISADVANTAGE: DISADVANTAGE,
     elementMult: elementMult, elementEdge: elementEdge,
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,

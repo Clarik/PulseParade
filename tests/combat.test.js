@@ -314,8 +314,7 @@ test('Da Capo: the rest of the band plays again if half the notes land', functio
 });
 
 test('Lady Lull shifts element after each attack', function () {
-  var s = C.newGame(3);
-  C.startWave(s, 4);
+  var s = C.newGame(3, null, ['lull', 'slug']);
   var lull = s.enemies[0];
   assert.equal(lull.element, 'twang');
   C.buildEnemyPhrase(s);
@@ -398,7 +397,7 @@ test('decoys: leaving one alone dodges, pressing it hurts in full', function () 
   assert.equal(hero.hp, hero.maxHp);
   ev = C.applyNote(s, decoy, 'miss');
   assert.equal(ev[0].fooled, true);
-  assert.equal(hero.hp, hero.maxHp - Math.round(25 * C.elementMult('twang', C.HEROES[hero.id].element)));
+  assert.equal(hero.hp, hero.maxHp - Math.round(C.ENEMIES.lull.damage * C.elementMult('twang', C.HEROES[hero.id].element)));
 });
 
 test('a dead attacker does no damage', function () {
@@ -553,4 +552,66 @@ test('random lineups are always valid and cover every foe', function () {
   }
   assert.deepEqual(Object.keys(seen).sort(), Object.keys(C.ENEMIES).sort());
   assert.deepEqual(Object.keys(sizes).sort(), ['1', '2', '3']);
+});
+
+test('Lady Lull fights alone in the last wave', function () {
+  assert.deepEqual(C.WAVES[C.WAVES.length - 1].enemies, ['lull']);
+  assert.ok(C.ENEMIES.lull.boss && C.ENEMIES.lull.phase2);
+});
+
+test('at half HP Lady Lull enters phase 2 once, and the tempo rises', function () {
+  var s = C.newGame(3);
+  C.startWave(s, 4);
+  var lull = s.enemies[0];
+  var base = C.currentWave(s).bpm;
+  var phaseEvents = function (ev) { return ev.filter(function (e) { return e.type === 'phase'; }); };
+  lull.hp = Math.floor(lull.maxHp / 2) + 5;
+  var note = { kind: 'hit', actor: 'kettle', target: 'one', targetUid: lull.uid, power: 2 };
+  assert.equal(phaseEvents(C.applyNote(s, note, 'good')).length, 0); // still above half
+  var ev = C.applyNote(s, Object.assign({}, note, { power: 10 }), 'perfect');
+  assert.deepEqual(phaseEvents(ev), [{ type: 'phase', side: 'enemy', id: lull.uid, phase: C.PHASE_TWO }]);
+  assert.equal(lull.phase, C.PHASE_TWO);
+  assert.equal(C.currentWave(s).bpm, base + C.ENEMIES.lull.phase2.tempoUp);
+  assert.equal(phaseEvents(C.applyNote(s, note, 'perfect')).length, 0); // only once
+  // Once she falls the music goes back to the wave's tempo.
+  lull.hp = 0;
+  assert.equal(C.currentWave(s).bpm, base);
+});
+
+test('a hit that knocks Lady Lull out from above half gives no phase 2', function () {
+  var s = C.newGame(3, null, ['lull']);
+  var lull = s.enemies[0];
+  lull.hp = Math.ceil(lull.maxHp / 2) + 1;
+  var ev = C.applyNote(s, { kind: 'hit', actor: 'kettle', target: 'one', targetUid: lull.uid, power: 2000 }, 'perfect');
+  assert.deepEqual(ev.map(function (e) { return e.type; }), ['damage', 'ko']);
+});
+
+test('phase 2: Grand Hush (hold in one lane, hits and a fake in the other) alternates with Feint', function () {
+  var s = C.newGame(4, null, ['lull']);
+  var lull = s.enemies[0];
+  var feint = C.buildEnemyPhrase(s);
+  assert.ok(feint[0].tag.indexOf('FEINT') === 0);
+  C.startPlayerTurn(s);
+  lull.hp = lull.maxHp / 2;
+  C.applyNote(s, { kind: 'hit', actor: 'kettle', target: 'one', targetUid: lull.uid, power: 1 }, 'good');
+  assert.equal(lull.phase, C.PHASE_TWO);
+  var tags = [];
+  for (var i = 0; i < 4; i++) {
+    var notes = C.buildEnemyPhrase(s);
+    tags.push(notes[0].tag.split(':')[0]);
+    if (i === 0) {
+      var hold = notes.filter(function (n) { return n.hold; });
+      assert.equal(hold.length, 1);
+      var others = notes.filter(function (n) { return !n.hold; });
+      others.forEach(function (n) {
+        assert.notEqual(n.lane, hold[0].lane);
+        assert.ok(n.beat > hold[0].beat && n.beat < hold[0].beat + hold[0].hold);
+      });
+      assert.equal(others.filter(function (n) { return n.decoy; }).length, 1);
+    }
+    C.startPlayerTurn(s);
+  }
+  assert.deepEqual(tags, ['GRAND HUSH', 'FEINT', 'GRAND HUSH', 'FEINT']);
+  // She keeps changing element in phase 2.
+  assert.notEqual(lull.element, 'twang');
 });
