@@ -198,12 +198,34 @@ test('Soothing Peal heals living heroes up to their max, and never a downed one'
   assert.equal(s.heroes[2].hp, 59);
 });
 
-test('single heals only pick living bandmates; a revive may pick a downed one', function () {
-  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+test('Cue: the picked bandmate\'s next attack hits harder, scaled by timing, then it is used up', function () {
+  assert.equal(C.buffSize(['perfect', 'perfect', 'perfect', 'perfect']), 0.5);
+  assert.equal(C.buffSize(['good', 'good', 'good', 'good']), 0.2);
+  assert.equal(C.buffSize(['great', 'great', 'perfect', 'good']), 0.4); // 0.375 -> 0.4
+  assert.equal(C.buffSize(['miss', 'miss', 'miss', 'miss']), 0);
+  var s = C.newGame(1, ['kettle', 'baton', 'aria']);
+  var notes = C.beginHeroAction(s, 'baton', 'skill1', null, 'kettle');
+  assert.equal(notes[0].allyId, 'kettle');
+  notes.forEach(function (n) { n.grade = 'perfect'; });
+  var ev = C.finishHeroAction(s, notes);
+  assert.ok(ev.some(function (e) { return e.type === 'buff' && e.id === 'kettle' && e.amount === 50; }));
+  var kettle = C.findHero(s, 'kettle');
+  assert.equal(kettle.buff, 0.5);
+  s.combo = 0;
+  var hit = C.beginHeroAction(s, 'kettle', 'basic', s.enemies[0].uid);
+  var dmg = C.applyNote(s, hit[0], 'perfect')[0].amount;
+  assert.equal(dmg, Math.round(10 * 1.5 * 0.75 * 1.5)); // weak vs moth, +50% cue
+  hit.forEach(function (n) { n.grade = n.grade || 'perfect'; });
+  C.finishHeroAction(s, hit);
+  assert.equal(kettle.buff, 0);
+});
+
+test('Cue and single heals only pick living bandmates; a revive may pick a downed one', function () {
+  var s = C.newGame(1, ['kettle', 'baton', 'aria']);
   s.heroes[0].hp = 0;
-  assert.deepEqual(C.allyChoices(s, 'tamba', 'skill1'), []);
-  assert.deepEqual(C.allyChoices(s, 'aria', 'skill1').map(function (h) { return h.id; }), ['tamba', 'aria']);
-  assert.deepEqual(C.allyChoices(s, 'aria', 'ult').map(function (h) { return h.id; }), ['kettle', 'tamba', 'aria']);
+  assert.deepEqual(C.allyChoices(s, 'baton', 'skill1').map(function (h) { return h.id; }), ['baton', 'aria']);
+  assert.deepEqual(C.allyChoices(s, 'aria', 'skill1').map(function (h) { return h.id; }), ['baton', 'aria']);
+  assert.deepEqual(C.allyChoices(s, 'aria', 'ult').map(function (h) { return h.id; }), ['kettle', 'baton', 'aria']);
   assert.deepEqual(C.allyChoices(s, 'aria', 'basic'), []);
   // Asking to heal the downed kettle falls back to a living bandmate.
   var notes = C.beginHeroAction(s, 'aria', 'skill1', null, 'kettle');
@@ -211,18 +233,18 @@ test('single heals only pick living bandmates; a revive may pick a downed one', 
 });
 
 test('Soft Verse heals only the picked bandmate', function () {
-  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+  var s = C.newGame(1, ['kettle', 'baton', 'aria']);
   s.heroes.forEach(function (h) { h.hp = 50; });
-  var notes = C.beginHeroAction(s, 'aria', 'skill1', null, 'tamba');
+  var notes = C.beginHeroAction(s, 'aria', 'skill1', null, 'baton');
   C.applyNote(s, notes[0], 'great');
-  assert.equal(C.findHero(s, 'tamba').hp, 58); // 7 * 1.2 = 8.4 -> 8
+  assert.equal(C.findHero(s, 'baton').hp, 58); // 7 * 1.2 = 8.4 -> 8
   assert.equal(C.findHero(s, 'kettle').hp, 50);
   assert.equal(C.findHero(s, 'aria').hp, 50);
   assert.equal(C.suggestAlly(s, 'aria', 'skill1'), 'kettle'); // most hurt by share of max HP
 });
 
 test('Curtain Call can bring a downed bandmate back, then heals them', function () {
-  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+  var s = C.newGame(1, ['kettle', 'baton', 'aria']);
   s.sparks = 4;
   s.heroes[0].hp = 0;
   assert.equal(C.suggestAlly(s, 'aria', 'ult'), 'kettle');
@@ -271,6 +293,24 @@ test('Sonic Boom stuns every enemy when all notes are Great or better', function
   var ev = C.finishHeroAction(s, notes);
   assert.equal(ev.filter(function (e) { return e.type === 'stun'; }).length, 2);
   assert.equal(C.buildEnemyPhrase(s).length, 0);
+});
+
+test('Da Capo: the rest of the band plays again if half the notes land', function () {
+  var s = C.newGame(1, ['kettle', 'reed', 'baton']);
+  s.heroes.forEach(function (h) { h.acted = h.id !== 'baton'; });
+  s.heroes[1].hp = 0; // downed heroes stay down
+  s.sparks = 6;
+  var notes = C.beginHeroAction(s, 'baton', 'ult', null);
+  notes.forEach(function (n, i) { n.grade = i < 3 ? 'good' : 'miss'; });
+  var ev = C.finishHeroAction(s, notes);
+  assert.deepEqual(ev.map(function (e) { return e.type + ':' + e.id; }), ['encore:kettle']);
+  assert.deepEqual(C.readyHeroes(s).map(function (h) { return h.id; }), ['kettle']);
+  s.sparks = 4;
+  s.heroes[0].acted = true; s.heroes[2].acted = false;
+  notes = C.beginHeroAction(s, 'baton', 'ult', null);
+  notes.forEach(function (n, i) { n.grade = i < 2 ? 'perfect' : 'miss'; });
+  assert.equal(C.finishHeroAction(s, notes)[0].type, 'fizzle');
+  assert.equal(C.readyHeroes(s).length, 0);
 });
 
 test('Lady Lull shifts element after each attack', function () {
@@ -403,7 +443,7 @@ test('choose your own party; invalid parties fall back to the default', function
   assert.deepEqual(C.newGame(1, ['brio', 'brio', 'mira']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.deepEqual(C.newGame(1, ['brio']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.equal(C.validParty(['kettle', 'nobody', 'mira']), false);
-  assert.equal(C.ROSTER.length, 7);
+  assert.equal(C.ROSTER.length, 8);
 });
 
 test('Crescendo grows with each hit in a row and resets on a miss', function () {

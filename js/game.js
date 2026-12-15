@@ -233,7 +233,7 @@
 
   function retryWave() {
     var s = game.state;
-    s.heroes.forEach(function (h) { h.hp = h.maxHp; });
+    s.heroes.forEach(function (h) { h.hp = h.maxHp; h.buff = 0; });
     s.sparks = C.SPARK_START;
     s.combo = 0;
     C.startWave(s, s.wave);
@@ -352,6 +352,8 @@
       return skill.revive ? 'heals the band, revives the fallen' : 'heals the band';
     }
     if (skill.kind === 'shield') return skill.reflect ? 'shields that hit back' : 'shields the band';
+    if (skill.kind === 'buff') return 'next attack of a bandmate +20-50%';
+    if (skill.kind === 'encore') return 'the rest of the band plays again';
     var t = skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
     if (skill.pattern.some(function (p) { return p.hold; })) t += ', hold notes';
     return t;
@@ -633,12 +635,16 @@
   }
 
   function showEvents(events) {
+    var nowMs = performance.now();
     events.forEach(function (e) {
       var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
       if (!pos) return;
       if (e.type === 'stun') floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
       else if (e.type === 'resist') floater(pos.x, pos.y - 90, 'RESISTED', '#c9bde6');
       else if (e.type === 'sparks') floater(pos.x, pos.y - 120, e.amount ? '+' + e.amount + ' Spark' + (e.amount > 1 ? 's' : '') : 'no Spark', e.amount ? SPARK_COLOR : '#b0a8c4');
+      else if (e.type === 'buff') floater(pos.x, pos.y - 120, 'Next hit +' + e.amount + '%', '#ffb347');
+      else if (e.type === 'encore') { anim(e.id).bump = nowMs; floater(pos.x, pos.y - 120, 'PLAY AGAIN!', '#7ee081'); }
+      else if (e.type === 'fizzle') floater(pos.x, pos.y - 120, 'Da Capo missed', '#b0a8c4');
     });
   }
 
@@ -893,6 +899,17 @@
       g.fillStyle = ring;
       g.fillText((h.reflect ? 'mirror ' : 'shield ') + h.shield, p.x, p.y - 92);
     }
+    if (h.buff > 0 && !down) {
+      // Cue from the conductor: an up arrow and the bonus.
+      var bx = p.x + 30, by = p.y - 70;
+      g.fillStyle = '#ffb347';
+      g.beginPath(); g.moveTo(bx, by - 10); g.lineTo(bx + 8, by); g.lineTo(bx + 3, by); g.lineTo(bx + 3, by + 8);
+      g.lineTo(bx - 3, by + 8); g.lineTo(bx - 3, by); g.lineTo(bx - 8, by); g.closePath(); g.fill();
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'left';
+      g.fillText('+' + Math.round(h.buff * 100) + '%', bx + 10, by + 4);
+    }
+
     g.font = 'bold 14px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';

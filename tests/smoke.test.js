@@ -270,22 +270,22 @@ test('the target line says when the picked hero is strong or weak against it', f
   assert.ok(h.els.menu.innerHTML.indexOf('class="strong"') >= 0);
 });
 
-test('ally skills: pick a bandmate with arrows, numbers or Enter, then play', function () {
+test('ally skills: pick a bandmate with arrows, numbers or a click, then play', function () {
   var h = boot();
   h.api.actions.select();
-  ['1', '2', '3', '7', '1', '4'].forEach(function (k) { h.key(k); });
-  assert.deepEqual(Array.from(h.game.pick), ['aria', 'kettle', 'brio']);
+  ['1', '2', '3', '7', '8', '4'].forEach(function (k) { h.key(k); });
+  assert.deepEqual(Array.from(h.game.pick), ['aria', 'baton', 'brio']);
   h.api.actions.start();
-  h.game.state.heroes[2].hp = 40;
-  h.key('1'); // Aria
-  h.key('w'); // Soft Verse
+  h.key('2'); // Baton
+  h.key('w'); // Cue
   assert.equal(h.game.mode, 'choose');
-  assert.equal(h.game.allyPick.allyId, 'brio'); // most hurt is suggested
-  assert.ok(h.els.menu.innerHTML.indexOf('Soft Verse on: <b>Brio</b>') >= 0);
+  assert.ok(h.game.allyPick);
+  assert.equal(h.game.allyPick.allyId, 'aria'); // a bandmate who can still act
+  assert.ok(h.els.menu.innerHTML.indexOf('Cue on: <b>Aria</b>') >= 0);
   h.key('arrowright');
-  assert.equal(h.game.allyPick.allyId, 'aria'); // may heal herself
+  assert.equal(h.game.allyPick.allyId, 'baton'); // may cue himself
   h.key('arrowright');
-  assert.equal(h.game.allyPick.allyId, 'kettle');
+  assert.equal(h.game.allyPick.allyId, 'brio');
   h.key('escape'); // cancels the pick, doesn't pause
   assert.equal(h.game.allyPick, null);
   assert.equal(h.game.paused, false);
@@ -294,24 +294,22 @@ test('ally skills: pick a bandmate with arrows, numbers or Enter, then play', fu
   assert.equal(h.game.mode, 'phrase');
   assert.equal(h.game.phrase.notes[0].allyId, 'brio');
   h.playPhrase(0);
+  assert.equal(h.sandbox.Combat.findHero(h.game.state, 'brio').buff, 0.5);
+  // Aria heals the bandmate picked with Enter.
+  h.game.state.heroes[2].hp = 40;
+  h.key('1');
+  h.key('w');
+  assert.equal(h.game.allyPick.allyId, 'brio'); // most hurt is suggested
+  h.key('enter');
+  assert.equal(h.game.mode, 'phrase');
+  h.playPhrase(0);
   assert.ok(h.sandbox.Combat.findHero(h.game.state, 'brio').hp > 40);
-
-  var h2 = boot();
-  h2.api.actions.select();
-  ['1', '2', '3', '7', '1', '4'].forEach(function (k) { h2.key(k); });
-  h2.api.actions.start();
-  h2.game.state.heroes[1].hp = 30;
-  h2.key('1');
-  h2.key('w');
-  h2.key('enter'); // plays on the suggested bandmate
-  assert.equal(h2.game.mode, 'phrase');
-  assert.equal(h2.game.phrase.notes[0].allyId, 'kettle');
 });
 
 test('clicking a hero during an ally pick picks them', function () {
   var h = boot();
   h.api.actions.select();
-  ['1', '2', '3', '7', '1', '4'].forEach(function (k) { h.key(k); });
+  ['1', '2', '3', '7', '8', '4'].forEach(function (k) { h.key(k); });
   h.api.actions.start();
   h.game.state.heroes[0].hp = 30;
   h.key('1');
@@ -335,7 +333,7 @@ test('Lady Lull shifts her element after she attacks', function () {
 });
 
 test('perfect play using every skill key wins with several bands', function () {
-  [['aria', 'reed', 'tamba'], ['chime', 'mira', 'brio'], ['kettle', 'reed', 'aria']].forEach(function (band) {
+  [['aria', 'baton', 'tamba'], ['chime', 'mira', 'brio'], ['kettle', 'reed', 'aria']].forEach(function (band) {
     var h = boot();
     h.api.actions.select();
     h.game.pick = band.slice();

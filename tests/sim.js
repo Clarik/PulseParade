@@ -24,6 +24,8 @@ function useful(s, h, key) {
     var down = s.heroes.some(function (x) { return x.hp <= 0; });
     return (sk.revive && down) || hurt(s, key === 'skill1' ? 0.7 : 0.5).length > 0;
   }
+  if (sk.kind === 'buff') return C.readyHeroes(s).some(function (x) { return x.id !== h.id; });
+  if (sk.kind === 'encore') return C.readyHeroes(s).length === 1; // everyone else has played
   if (sk.kind === 'shield') return key !== 'skill1';
   return true;
 }
@@ -42,6 +44,15 @@ function chooseSkill(s, h) {
   return 'basic';
 }
 
+// Conductor cues first, and plays Da Capo last.
+function nextHero(s) {
+  var ready = C.readyHeroes(s);
+  var baton = ready.filter(function (h) { return h.id === 'baton'; })[0];
+  var others = ready.filter(function (h) { return h.id !== 'baton'; });
+  if (baton && (others.length === 0 || s.sparks < 4)) return baton;
+  return others[0] || baton;
+}
+
 function sim(profile, seed, party) {
   var s = C.newGame(seed, party);
   var rnd = C.makeRng(seed * 7 + 1);
@@ -52,7 +63,7 @@ function sim(profile, seed, party) {
   }
   for (var turn = 0; turn < 400; turn++) {
     for (var step = 0; step < 12 && !C.waveCleared(s); step++) {
-      var h = C.readyHeroes(s)[0];
+      var h = nextHero(s);
       if (!h) break;
       var key = chooseSkill(s, h);
       var target = bestTarget(s, h.id);

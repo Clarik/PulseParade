@@ -21,6 +21,8 @@
   var HIT_MULT = { perfect: 1.5, great: 1.2, good: 0.8, miss: 0 };
   // How much of an enemy hit you still take after a block.
   var BLOCK_TAKEN = { perfect: 0, great: 0.25, good: 0.6, miss: 1 };
+  // Size of a conductor's cue (next-attack bonus) for each grade, averaged.
+  var BUFF_BY_GRADE = { perfect: 0.5, great: 0.4, good: 0.2, miss: 0 };
   var COMBO_STEP = 0.03; // +3% damage per note of combo ...
   var COMBO_CAP = 10;    // ... up to +30%
   var REVIVE_FRACTION = 0.3;      // between waves
@@ -76,7 +78,7 @@
     });
   }
 
-  // Skill shorthand. kind: hit | heal | shield.
+  // Skill shorthand. kind: hit | heal | shield | buff | encore.
   // target: one (an enemy), all (every enemy, or the whole band for heal and
   // shield), ally (one bandmate you pick).
   // Extras: ramp (each hit in a row adds this much power), stun ('one' or
@@ -158,11 +160,22 @@
         skill2: S('Mending Song', 'heal', 'ally', 12, 2, '0L:1 1.5R 2L:1 3R'),
         ult: S('Curtain Call', 'heal', 'ally', 14, 4, '0L 0.5R 1L 1.5R 2L 3R', { revive: true })
       }
+    },
+    baton: {
+      name: 'Baton', role: 'Conductor', maxHp: 105, color: '#c7c7d6', element: 'boom',
+      blurb: 'Cues a bandmate to hit harder; the ult lets the band play again.',
+      skills: {
+        basic: S('Baton Tap', 'hit', 'one', 8, 0, '0R 0.5L 1R 2R 3L'),
+        skill1: S('Cue', 'buff', 'ally', 0, 1, '0L 1R 2L 3R'),
+        skill2: S('Sharp Cutoff', 'hit', 'one', 11, 2, '0L 0.5R 1L 2R 2.5L 3R'),
+        ult: S('Da Capo', 'encore', 'all', 0, 4, '0L 1L 2R 2.5R 3L 3.5R')
+      }
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria'];
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
+  var ENCORE_NEEDS = 0.5; // Da Capo works if at least half its notes land
 
   // Each enemy attacks with its own rhythm. `attack.tag` is the tell shown
   // before the notes arrive. Lanes may be mirrored at random.
@@ -216,7 +229,7 @@
   }
 
   // Damage one attack note deals to one enemy. `mult` covers the element
-  // edge (default 1).
+  // edge and buffs (default 1).
   function noteDamage(power, grade, combo, mult) {
     return Math.round(power * HIT_MULT[grade] * comboBonus(combo || 0) * (mult === undefined ? 1 : mult));
   }
@@ -244,11 +257,18 @@
     return Math.min(gain, n);
   }
 
+  // Next-attack bonus from a cue: average of BUFF_BY_GRADE, to the nearest 5%.
+  function buffSize(grades) {
+    if (!grades.length) return 0;
+    var sum = grades.reduce(function (a, g) { return a + BUFF_BY_GRADE[g]; }, 0);
+    return Math.round((sum / grades.length) * 20) / 20;
+  }
+
   // ---- State ----------------------------------------------------------------
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0 };
   }
 
   function makeEnemy(type, index) {
@@ -323,12 +343,18 @@
     return state.heroes.filter(function (h) { return alive(h) || skill.revive; });
   }
 
-  // Default pick for an ally skill: the most hurt bandmate (a downed one
-  // first for a revive).
+  // Default pick for an ally skill: the most hurt bandmate for heals
+  // (a downed one first for a revive), a ready hitter for cues.
   function suggestAlly(state, heroId, skillKey) {
+    var skill = skillOf(heroId, skillKey);
     var choices = allyChoices(state, heroId, skillKey);
     if (!choices.length) return null;
-    return choices.slice().sort(function (a, b) { return a.hp / a.maxHp - b.hp / b.maxHp; })[0].id;
+    if (skill.kind === 'heal') {
+      return choices.slice().sort(function (a, b) { return a.hp / a.maxHp - b.hp / b.maxHp; })[0].id;
+    }
+    var others = choices.filter(function (h) { return h.id !== heroId; });
+    var ready = others.filter(function (h) { return !h.acted; });
+    return (ready[0] || others[0] || choices[0]).id;
   }
 
   // Between waves: downed heroes get back up, everyone heals a bit.
@@ -380,19 +406,43 @@
     else { e.stunned = true; events.push({ type: 'stun', side: 'enemy', id: e.uid }); }
   }
 
-  // After every note of a hero action is judged: Sparks earned and stuns.
-  // Returns events like applyNote.
+  // After every note of a hero action is judged: Sparks earned, cues, stuns,
+  // encores, and a used-up cue. Returns events like applyNote.
   function finishHeroAction(state, notes) {
     var events = [];
     if (!notes.length) return events;
     var first = notes[0];
     var skill = skillOf(first.actor, first.skill);
+    var actor = findHero(state, first.actor);
     var grades = notes.map(function (n) { return n.grade || 'miss'; });
 
     if (skill && skill.gain) {
       var earned = Math.min(sparksEarned(skill.gain, grades), SPARK_MAX - state.sparks);
       state.sparks += earned;
       events.push({ type: 'sparks', side: 'hero', id: first.actor, amount: earned });
+    }
+
+    if (first.kind === 'hit' && actor) actor.buff = 0; // the cue is used up
+
+    if (first.kind === 'buff') {
+      var ally = findHero(state, first.allyId);
+      var size = buffSize(grades);
+      if (ally && alive(ally) && size > 0) {
+        ally.buff = Math.max(ally.buff, size);
+        events.push({ type: 'buff', side: 'hero', id: ally.id, amount: Math.round(ally.buff * 100) });
+      }
+    }
+
+    if (first.kind === 'encore') {
+      if (landedShare(grades) >= ENCORE_NEEDS - 1e-9) {
+        var again = state.heroes.filter(function (h) { return alive(h) && h.id !== first.actor && h.acted; });
+        again.forEach(function (h) {
+          h.acted = false;
+          events.push({ type: 'encore', side: 'hero', id: h.id });
+        });
+      } else {
+        events.push({ type: 'fizzle', side: 'hero', id: first.actor });
+      }
     }
 
     if (first.stun) {
@@ -460,6 +510,7 @@
   }
 
   function knockOut(hero, events) {
+    hero.buff = 0;
     hero.shield = 0;
     hero.reflect = false;
     events.push({ type: 'ko', side: 'hero', id: hero.id });
@@ -498,10 +549,12 @@
       // Combo and streak counted before this note, so the first gets no bonus.
       var combo = grade === 'miss' ? 0 : state.combo - 1;
       var power = note.power * (1 + (note.ramp || 0) * (grade === 'miss' ? 0 : state.streak - 1));
+      var actor = findHero(state, note.actor);
+      var buff = actor ? actor.buff : 0;
       var heroEl = HEROES[note.actor] ? HEROES[note.actor].element : null;
       targets.forEach(function (e) {
         var enemyEl = e.element;
-        var mult = elementMult(heroEl, enemyEl);
+        var mult = elementMult(heroEl, enemyEl) * (1 + buff);
         damageEnemy(e, noteDamage(power, grade, combo, mult), grade,
           grade === 'miss' ? null : elementEdge(heroEl, enemyEl), events);
       });
@@ -553,7 +606,7 @@
   }
 
   return {
-    HIT_MULT: HIT_MULT, BLOCK_TAKEN: BLOCK_TAKEN,
+    HIT_MULT: HIT_MULT, BLOCK_TAKEN: BLOCK_TAKEN, BUFF_BY_GRADE: BUFF_BY_GRADE,
     SPARK_MAX: SPARK_MAX, SPARK_START: SPARK_START, SPARK_STEPS: SPARK_STEPS, SKILL_KEYS: SKILL_KEYS,
     HEROES: HEROES, ROSTER: ROSTER, DEFAULT_PARTY: DEFAULT_PARTY, PARTY_SIZE: PARTY_SIZE,
     ENEMIES: ENEMIES, WAVES: WAVES, parsePattern: P,
@@ -561,7 +614,7 @@
     elementMult: elementMult, elementEdge: elementEdge,
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,
     healAmount: healAmount, blockedDamage: blockedDamage,
-    landedShare: landedShare, sparksEarned: sparksEarned,
+    landedShare: landedShare, sparksEarned: sparksEarned, buffSize: buffSize,
     validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave,
     startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
