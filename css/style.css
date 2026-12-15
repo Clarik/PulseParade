@@ -129,6 +129,19 @@ button.primary:hover { background: #f39652; }
 .hero-card .num { position: absolute; top: 6px; right: 10px; opacity: 0.5; }
 .hero-card.on { background: #4a3c6c; border-color: #ffe066; border-left-color: var(--c); box-shadow: 0 0 0 2px #ffe06688; }
 
+/* Opponent select and mode tags */
+#screen .mode-tag { font-size: 0.85em; letter-spacing: 1px; text-transform: uppercase; opacity: 0.65; }
+#screen .lineup { font-weight: bold; }
+#screen .lineup .empty { opacity: 0.4; }
+.roster.foes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.foe-card .tag { color: #ff6b6b; font-size: 1em; }
+.foe-card:disabled { opacity: 0.45; }
+.slots { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.slot { min-width: 9em; padding: 6px 10px; border-radius: 8px; border-left: 6px solid var(--c, #5d4d86); }
+.slot.empty { border: 2px dashed #5d4d86; opacity: 0.6; }
+.slot small { opacity: 0.6; }
+#screen .buttons button small { display: block; font-size: 0.75em; opacity: 0.75; font-weight: normal; }
+
 .el-boom { color: #ff7a45; font-weight: bold; }
 .el-twang { color: #c58cff; font-weight: bold; }
 .el-breeze { color: #5fd4c0; font-weight: bold; }

@@ -361,3 +361,125 @@ test('perfect play using every skill key wins with several bands', function () {
     assert.deepEqual(Object.keys(used).sort(), ['e', 'q', 'r', 'w'], band.join('/'));
   });
 });
+
+test('title offers Campaign and Custom battle', function () {
+  var h = boot();
+  var html = h.els.screen.innerHTML;
+  assert.ok(html.indexOf('data-action="select">Campaign') >= 0);
+  assert.ok(html.indexOf('data-action="custom">Custom battle') >= 0);
+  h.api.actions.select();
+  assert.equal(h.game.custom, false);
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="start"') >= 0);
+  assert.ok(h.els.screen.innerHTML.indexOf('Your band: <span') >= 0);
+});
+
+test('custom battle: pick a band, then 1 to 3 opponents, then fight', function () {
+  var h = boot();
+  h.api.actions.custom();
+  assert.equal(h.game.mode, 'select');
+  assert.equal(h.game.custom, true);
+  var html = h.els.screen.innerHTML;
+  assert.ok(html.indexOf('data-action="foes"') >= 0);
+  assert.ok(html.indexOf('data-action="start"') < 0);
+  ['1', '2', '3', '4', '5', '6'].forEach(function (k) { h.key(k); }); // brio, tamba, mira
+  h.api.actions.foes();
+  assert.equal(h.game.mode, 'foes');
+  html = h.els.screen.innerHTML;
+  // Every foe is on offer with its element and attack style.
+  ['Mumblemoth', 'Static Slug', 'Tremble Wisp', 'Mute Golem', 'Lady Lull', 'Boom', 'Twang', 'Breeze',
+    'double tap', 'between beats', 'three quick', 'hold it!', 'skip the grey ones'].forEach(function (t) {
+    assert.ok(html.indexOf(t) >= 0, t);
+  });
+  assert.deepEqual(Array.from(h.game.foes), ['moth', 'slug']); // default lineup
+  h.key('backspace');
+  h.key('backspace');
+  assert.equal(h.game.foes.length, 0);
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="fight" disabled') >= 0);
+  h.key('5'); // Lady Lull
+  h.key('5'); // a second boss is refused
+  h.key('3');
+  h.key('3');
+  h.key('1'); // the lineup is full at 3
+  assert.deepEqual(Array.from(h.game.foes), ['lull', 'wisp', 'wisp']);
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="addfoe" data-id="moth" style="--c:#7d8bb0" disabled') >= 0);
+  h.api.actions.dropfoe({ getAttribute: function () { return '0'; } });
+  assert.deepEqual(Array.from(h.game.foes), ['wisp', 'wisp']);
+  h.api.actions.addfoe({ getAttribute: function () { return 'golem'; } });
+  h.api.actions.fight();
+  assert.equal(h.game.mode, 'choose');
+  assert.deepEqual(Array.from(h.game.state.heroes, function (x) { return x.id; }), ['brio', 'tamba', 'mira']);
+  assert.deepEqual(Array.from(h.game.state.enemies, function (x) { return x.type; }), ['wisp', 'wisp', 'golem']);
+  assert.equal(h.game.banner.title, 'Custom battle');
+  var saved = JSON.parse(h.store['pulseParade.settings.v1']);
+  assert.deepEqual(saved.foes, ['wisp', 'wisp', 'golem']);
+  assert.deepEqual(saved.party, ['brio', 'tamba', 'mira']);
+});
+
+test('Random fills a valid lineup of opponents', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  for (var i = 0; i < 30; i++) {
+    h.key('r');
+    assert.ok(h.sandbox.Combat.validFoes(h.game.foes), h.game.foes.join('+'));
+  }
+});
+
+function playOut(h) {
+  for (var guard = 0; guard < 300 && h.game.mode !== 'victory' && h.game.mode !== 'defeat'; guard++) {
+    if (h.game.mode === 'choose') {
+      var before = h.game.mode;
+      ['r', 'e', 'w', 'q'].forEach(function (k) {
+        if (h.game.mode !== 'choose') return;
+        h.key(k);
+        if (h.game.allyPick) h.key('enter');
+      });
+      if (h.game.mode === before) h.key('x');
+    }
+    if (h.game.mode === 'phrase') h.playPhrase(0);
+    else if (h.game.mode === 'between') h.wait(0.1);
+  }
+}
+
+test('custom win shows Rematch and Change teams; Rematch replays the same fight', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  h.game.foes = ['moth', 'wisp'];
+  h.api.actions.fight();
+  playOut(h);
+  assert.equal(h.game.mode, 'victory');
+  var html = h.els.screen.innerHTML;
+  assert.ok(html.indexOf('YOU WIN!') >= 0);
+  assert.ok(html.indexOf('Kettle, Reed, Chime vs Mumblemoth, Tremble Wisp') >= 0);
+  assert.ok(html.indexOf('data-action="rematch"') >= 0);
+  assert.ok(html.indexOf('data-action="custom">Change teams') >= 0);
+  h.api.actions.rematch();
+  assert.equal(h.game.mode, 'choose');
+  assert.deepEqual(Array.from(h.game.state.enemies, function (x) { return x.type; }), ['moth', 'wisp']);
+  h.game.state.heroes.forEach(function (x) { assert.equal(x.hp, x.maxHp); });
+  assert.equal(h.game.state.sparks, h.sandbox.Combat.SPARK_START);
+  // Change teams goes back to the band pick, then the same lineup is waiting.
+  h.api.actions.custom();
+  assert.equal(h.game.mode, 'select');
+  assert.equal(h.game.custom, true);
+  h.api.actions.foes();
+  assert.deepEqual(Array.from(h.game.foes), ['moth', 'wisp']);
+});
+
+test('custom loss offers a rematch, not a wave retry', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  h.game.foes = ['golem'];
+  h.api.actions.fight();
+  for (var guard = 0; guard < 200 && h.game.mode !== 'defeat'; guard++) {
+    if (h.game.mode === 'choose') h.key('x');
+    else if (h.game.mode === 'phrase') h.playPhrase(null);
+    else h.wait(0.1);
+  }
+  assert.equal(h.game.mode, 'defeat');
+  var html = h.els.screen.innerHTML;
+  assert.ok(html.indexOf('data-action="rematch"') >= 0);
+  assert.ok(html.indexOf('data-action="retry"') < 0);
+});

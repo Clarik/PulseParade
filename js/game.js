@@ -26,6 +26,7 @@
   var SKILL_LABEL = { basic: 'Basic', skill1: 'Skill 1', skill2: 'Skill 2', ult: 'Ultimate' };
   var SPARK_COLOR = '#ffd84a';
   var SETTINGS_KEY = 'pulseParade.settings.v1';
+  var DEFAULT_FOES = ['moth', 'slug'];
   var GROUND_Y = 290;
 
   var canvas = document.getElementById('stage');
@@ -41,7 +42,7 @@
   music.setVolume(settings.volume);
 
   var game = {
-    mode: 'title',       // title | select | calibrate | choose | phrase | between | waveclear | victory | defeat
+    mode: 'title',       // title | select | foes | calibrate | choose | phrase | between | waveclear | victory | defeat
     paused: false,
     state: null,         // Combat state
     heroId: null,        // hero picked in the menu
@@ -56,17 +57,20 @@
     padLit: { L: 0, R: 0 },
     padHeld: { L: false, R: false },
     calib: null,
-    pick: []            // heroes ticked on the select screen
+    pick: [],            // heroes ticked on the select screen
+    custom: false,       // Custom battle (one fight) instead of the campaign
+    foes: []             // opponents lined up for a custom battle
   };
 
   // ---- Settings -----------------------------------------------------------------
 
   function loadSettings() {
-    var s = { offsetMs: 0, volume: 0.8, hints: true, party: C.DEFAULT_PARTY.slice() };
+    var s = { offsetMs: 0, volume: 0.8, hints: true, party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
       if (!C.validParty(s.party)) s.party = C.DEFAULT_PARTY.slice();
+      if (!C.validFoes(s.foes)) s.foes = DEFAULT_FOES.slice();
     } catch (e) { /* storage blocked: use defaults */ }
     return s;
   }
@@ -119,7 +123,8 @@
       '<h1>PULSE PARADE</h1>' +
       '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
       'The closer you land on the beat, the harder your heroes hit.</p>' +
-      '<div class="buttons"><button class="primary" data-action="select">Start the parade</button>' +
+      '<div class="buttons"><button class="primary" data-action="select">Campaign<small>5 waves and the boss</small></button>' +
+      '<button data-action="custom">Custom battle<small>pick your band and your opponents</small></button>' +
       '<button data-action="calibrate">Calibrate timing</button></div>' +
       settingsHtml() +
       '<p style="opacity:.6;font-size:.85em">If hits feel early or late, calibrate once or move the offset.</p>'
@@ -128,8 +133,9 @@
 
   // ---- Hero select -------------------------------------------------------------------
 
-  function showSelect() {
+  function showSelect(custom) {
     music.init();
+    game.custom = !!custom;
     game.mode = 'select';
     game.state = null;
     hideMenu();
@@ -153,13 +159,22 @@
         '<span class="blurb">' + h.blurb + '</span>' + skills + '</button>';
     }).join('');
     var ready = game.pick.length === C.PARTY_SIZE;
+    var band = game.pick.map(function (id) {
+      var h = C.HEROES[id];
+      return '<span style="color:' + h.color + '">' + h.name + '</span>';
+    });
+    while (band.length < C.PARTY_SIZE) band.push('<span class="empty">?</span>');
+    var next = game.custom
+      ? '<button class="primary" data-action="foes"' + (ready ? '' : ' disabled') + '>Next: opponents</button>'
+      : '<button class="primary" data-action="start"' + (ready ? '' : ' disabled') + '>March!</button>';
     showScreen(
       '<h2>Pick your band</h2>' +
-      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-' + C.ROSTER.length + '). Picked: ' + game.pick.length + ' / ' + C.PARTY_SIZE + '</p>' +
+      '<p class="mode-tag">' + (game.custom ? 'Custom battle, step 1 of 2' : 'Campaign') + '</p>' +
+      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-' + C.ROSTER.length + ').</p>' +
+      '<p class="lineup">Your band: ' + band.join(' &middot; ') + '</p>' +
       '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
-      '<div class="buttons"><button class="primary" data-action="start"' + (ready ? '' : ' disabled') + '>March!</button>' +
-      '<button data-action="title">Back</button></div>'
+      '<div class="buttons">' + next + '<button data-action="title">Back</button></div>'
     );
   }
 
@@ -170,7 +185,96 @@
     renderSelect();
   }
 
+  // ---- Opponent select (custom battle) ------------------------------------------------
+
+  function showFoes() {
+    if (!C.validParty(game.pick)) return;
+    settings.party = game.pick.slice();
+    saveSettings();
+    game.mode = 'foes';
+    if (!C.validFoes(game.foes)) game.foes = settings.foes.slice();
+    renderFoes();
+  }
+
+  function foeText(type) {
+    var d = C.ENEMIES[type];
+    return d.attack.tag.replace(/^[A-Z-]+: /, '');
+  }
+
+  function renderFoes() {
+    var full = game.foes.length >= C.MAX_FOES;
+    var hasBoss = game.foes.some(function (f) { return C.ENEMIES[f].boss; });
+    var cards = C.ENEMY_ORDER.map(function (type, i) {
+      var d = C.ENEMIES[type];
+      var el = C.ELEMENTS[d.element];
+      var n = game.foes.filter(function (f) { return f === type; }).length;
+      var off = full || (d.boss && hasBoss);
+      return '<button class="hero-card foe-card' + (n ? ' on' : '') + '" data-action="addfoe" data-id="' + type + '" style="--c:' + d.color + '"' +
+        (off ? ' disabled' : '') + '>' +
+        '<span class="num">' + (i + 1) + (n ? ' &times;' + n : '') + '</span><b>' + d.name + '</b>' +
+        ' <i>' + (d.boss ? 'Boss, ' : '') + d.maxHp + ' HP, hits for ' + d.damage + '</i>' +
+        '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
+        '<span class="sk"><b class="tag">' + d.attack.name + '</b> ' + foeText(type) + '</span>' +
+        (d.shifts ? '<span class="sk">Changes element after each attack</span>' : '') +
+        '</button>';
+    }).join('');
+    var slots = [];
+    for (var k = 0; k < C.MAX_FOES; k++) {
+      var f = game.foes[k];
+      slots.push(f
+        ? '<button class="slot" data-action="dropfoe" data-i="' + k + '" style="--c:' + C.ENEMIES[f].color + '">' + C.ENEMIES[f].name + ' <small>remove</small></button>'
+        : '<span class="slot empty">empty</span>');
+    }
+    var band = game.pick.map(function (id) { return C.HEROES[id].name; }).join(', ');
+    showScreen(
+      '<h2>Pick your opponents</h2>' +
+      '<p class="mode-tag">Custom battle, step 2 of 2</p>' +
+      '<p>Add 1 to ' + C.MAX_FOES + ' foes (click or keys 1-' + C.ENEMY_ORDER.length + '; Backspace removes the last). One boss at most.</p>' +
+      '<p class="lineup">' + band + ' vs</p>' +
+      '<div class="slots">' + slots.join('') + '</div>' +
+      '<div class="roster foes">' + cards + '</div>' +
+      '<div class="buttons"><button class="primary" data-action="fight"' + (C.validFoes(game.foes) ? '' : ' disabled') + '>Fight!</button>' +
+      '<button data-action="randomfoes">Random</button>' +
+      '<button data-action="custom">Back</button></div>'
+    );
+  }
+
+  function addFoe(type) {
+    if (!C.ENEMIES[type]) return;
+    var next = game.foes.concat([type]);
+    if (!C.validFoes(next)) return;
+    game.foes = next;
+    renderFoes();
+  }
+
+  function dropFoe(i) {
+    if (i < 0 || i >= game.foes.length) return;
+    game.foes.splice(i, 1);
+    renderFoes();
+  }
+
+  function randomFoes() {
+    game.foes = C.randomFoes(Math.random);
+    renderFoes();
+  }
+
+  function startCustom() {
+    if (!C.validParty(settings.party) || !C.validFoes(game.foes)) return;
+    music.init();
+    hideScreen();
+    game.custom = true;
+    settings.foes = game.foes.slice();
+    saveSettings();
+    game.state = C.newGame(undefined, settings.party, game.foes);
+    game.floaters = [];
+    game.anims = {};
+    startWaveMusic();
+    showBanner('Custom battle', game.state.enemies.map(function (e) { return e.name; }).join(', '));
+    enterChoose();
+  }
+
   function startGame() {
+    game.custom = false;
     music.init();
     hideScreen();
     if (C.validParty(game.pick)) { settings.party = game.pick.slice(); saveSettings(); }
@@ -183,8 +287,8 @@
   }
 
   function startWaveMusic() {
-    var w = C.WAVES[game.state.wave];
-    music.start(w.bpm, game.state.wave);
+    var w = C.currentWave(game.state);
+    music.start(w.bpm, w.song);
   }
 
   function showWaveClear() {
@@ -206,7 +310,25 @@
       '<div><b>' + game.state.bestCombo + '</b>BEST COMBO</div></div>';
   }
 
+  // Result of a custom battle: play the same fight again or change the teams.
+  function showResult(won) {
+    game.mode = won ? 'victory' : 'defeat';
+    hideMenu();
+    var s = game.state;
+    var heroes = s.heroes.map(function (h) { return h.name; }).join(', ');
+    var foes = s.enemies.map(function (e) { return e.name; }).join(', ');
+    showScreen(
+      (won ? '<h1>YOU WIN!</h1>' : '<h2>Your band fell silent...</h2>') +
+      '<p class="big">' + heroes + ' vs ' + foes + '</p>' +
+      statsHtml() +
+      '<div class="buttons"><button class="primary" data-action="rematch">Rematch</button>' +
+      '<button data-action="custom">Change teams</button>' +
+      '<button data-action="title">Title</button></div>'
+    );
+  }
+
   function showVictory() {
+    if (game.state.custom) { showResult(true); return; }
     game.mode = 'victory';
     hideMenu();
     showScreen(
@@ -220,6 +342,7 @@
   }
 
   function showDefeat() {
+    if (game.state.custom) { showResult(false); return; }
     game.mode = 'defeat';
     hideMenu();
     showScreen(
@@ -742,11 +865,11 @@
 
   function drawTopBar() {
     var s = game.state;
-    var w = C.WAVES[s.wave];
+    var w = C.currentWave(s);
     g.font = 'bold 20px Trebuchet MS, sans-serif';
     g.textAlign = 'left';
     g.fillStyle = '#f3eefc';
-    g.fillText('Wave ' + (s.wave + 1) + ' / ' + C.WAVES.length, 20, 34);
+    g.fillText(s.custom ? 'Custom battle' : 'Wave ' + (s.wave + 1) + ' / ' + C.WAVES.length, 20, 34);
     g.font = '14px Trebuchet MS, sans-serif';
     g.fillStyle = '#c9bde6';
     g.fillText(w.bpm + ' BPM', 20, 54);
@@ -1266,8 +1389,15 @@
 
   var actions = {
     start: startGame,
-    select: showSelect,
+    select: function () { showSelect(false); },
+    custom: function () { showSelect(true); },
     pick: function (el) { togglePick(el.getAttribute('data-id')); },
+    foes: showFoes,
+    addfoe: function (el) { addFoe(el.getAttribute('data-id')); },
+    dropfoe: function (el) { dropFoe(parseInt(el.getAttribute('data-i'), 10)); },
+    randomfoes: randomFoes,
+    fight: startCustom,
+    rematch: startCustom,
     calibrate: startCalibration,
     title: function () { game.paused = false; music.resume(); showTitle(); },
     resume: resume,
@@ -1352,6 +1482,12 @@
     if (k === 'enter' && !screenEl.classList.contains('hidden')) {
       var primary = screenEl.querySelector('button.primary');
       if (primary) { e.preventDefault(); primary.click(); }
+      return;
+    }
+    if (game.mode === 'foes') {
+      if (/^[1-9]$/.test(k)) addFoe(C.ENEMY_ORDER[parseInt(k, 10) - 1]);
+      else if (k === 'backspace' || k === 'delete') { e.preventDefault(); dropFoe(game.foes.length - 1); }
+      else if (k === 'r') randomFoes();
       return;
     }
     if (game.mode === 'select' && /^[1-9]$/.test(k)) {

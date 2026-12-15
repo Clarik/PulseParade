@@ -10,7 +10,15 @@ land on the beat, the harder you hit and the less you get hurt.
 Double-click `index.html`. No install, no server, no internet needed.
 Works with a keyboard, a mouse or a touch screen. Sound on.
 
-Start the parade, pick 3 of the 8 heroes (click or keys 1-8), then March!
+The title screen has two ways to play:
+
+- **Campaign**: pick 3 of the 8 heroes (click or keys 1-8), then March!
+  through five waves to the boss.
+- **Custom battle**: pick your band, then pick 1 to 3 opponents from any of
+  the five enemies (one boss at most). Each card shows the enemy's element
+  and attack style. **Random** picks a lineup for you. It is one fight;
+  afterwards **Rematch** plays it again and **Change teams** goes back to the
+  band pick. Your last band and lineup are remembered.
 
 ## Controls
 
@@ -19,6 +27,7 @@ Start the parade, pick 3 of the 8 heroes (click or keys 1-8), then March!
 | **F** (or D) | Left lane note (orange). Keep holding for long notes |
 | **J** (or K) | Right lane note (blue). Keep holding for long notes |
 | **1-8** | Pick heroes on the band select screen |
+| **1-5** | Add opponents on the custom battle screen (**Backspace** removes the last, **R** random) |
 | **1 2 3** | Pick the hero in that place |
 | **Q** | Basic (free, earns up to 2 Sparks) |
 | **W** | Skill 1 (1 Spark, earns up to 2) |
@@ -113,8 +122,8 @@ slider by hand (title or pause screen). Settings are saved in the browser.
 Plain HTML, CSS and JavaScript, classic scripts, no libraries.
 
 - `js/rhythm.js`: timing windows, grading, note judging, calibration math.
-- `js/combat.js`: heroes, skills, Sparks, elements, enemies, waves, beat
-  patterns, damage and blocking.
+- `js/combat.js`: heroes, skills, Sparks, elements, enemies, waves, custom
+  lineups, beat patterns, damage and blocking.
 - `js/audio.js`: all music and sound made live with the Web Audio API. Notes
   are scheduled ahead on the audio clock, and key presses are converted to
   that same clock, so judging does not depend on the frame rate.
@@ -131,5 +140,6 @@ npm test
 Covers timing grades, damage math, blocking, the music scheduler (with a fake
 audio clock), a headless run of the whole game from title to victory, and a
 balance check that a skilled player wins with every one of the 56 possible
-bands while a player who misses half the notes loses. `node tests/sim.js`
+bands while a player who misses half the notes loses, and beats any single
+foe in a custom battle. `node tests/sim.js`
 prints win rates per play style.
