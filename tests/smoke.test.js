@@ -483,3 +483,34 @@ test('custom loss offers a rematch, not a wave retry', function () {
   assert.ok(html.indexOf('data-action="rematch"') >= 0);
   assert.ok(html.indexOf('data-action="retry"') < 0);
 });
+
+test('Lady Lull phase 2: banner, faster music, red tag for Grand Hush, then a win', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  h.game.foes = ['lull'];
+  h.api.actions.fight();
+  var C = h.sandbox.Combat;
+  var lull = h.game.state.enemies[0];
+  assert.equal(h.api.music.bpm, 124);
+  lull.hp = Math.floor(lull.maxHp / 2) + 3; // the next hit crosses half
+  h.key('1');
+  h.key('q');
+  h.playPhrase(0);
+  assert.equal(lull.phase, C.PHASE_TWO);
+  assert.equal(h.api.music.bpm, 136);
+  assert.equal(h.game.banner.title, 'Lady Lull: phase 2!');
+  // Let her attack: Grand Hush comes first, tagged, with a hold to keep down.
+  for (var guard = 0; guard < 50 && h.game.mode !== 'phrase'; guard++) {
+    if (h.game.mode === 'choose') h.key('x');
+    else h.wait(0.1);
+  }
+  assert.equal(h.game.phrase.kind, 'enemy');
+  var first = h.game.phrase.notes.filter(function (n) { return n.tag; })[0];
+  assert.ok(first.tag.indexOf('GRAND HUSH') === 0);
+  var hold = h.game.phrase.notes.filter(function (n) { return n.hold; })[0];
+  h.playPhrase(0);
+  assert.equal(hold.grade, 'perfect'); // held through the taps in the other lane
+  playOut(h);
+  assert.equal(h.game.mode, 'victory');
+});

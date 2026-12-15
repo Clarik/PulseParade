@@ -57,6 +57,7 @@
     padLit: { L: 0, R: 0 },
     padHeld: { L: false, R: false },
     calib: null,
+    phaseShift: null,    // a boss that just entered phase 2 (banner and tempo wait for the phrase to end)
     pick: [],            // heroes ticked on the select screen
     custom: false,       // Custom battle (one fight) instead of the campaign
     foes: []             // opponents lined up for a custom battle
@@ -266,6 +267,7 @@
     settings.foes = game.foes.slice();
     saveSettings();
     game.state = C.newGame(undefined, settings.party, game.foes);
+    game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
     startWaveMusic();
@@ -279,6 +281,7 @@
     hideScreen();
     if (C.validParty(game.pick)) { settings.party = game.pick.slice(); saveSettings(); }
     game.state = C.newGame(undefined, settings.party);
+    game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
     startWaveMusic();
@@ -360,6 +363,7 @@
     s.sparks = C.SPARK_START;
     s.combo = 0;
     C.startWave(s, s.wave);
+    game.phaseShift = null;
     game.anims = {};
     hideScreen();
     startWaveMusic();
@@ -721,6 +725,9 @@
         floater(pos.x, pos.y - 60, 'DODGE', '#c9bde6');
       } else if (e.type === 'stun') {
         floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
+      } else if (e.type === 'phase') {
+        floater(pos.x, pos.y - 110, 'PHASE 2!', '#ff6b6b');
+        game.phaseShift = e.id;
       } else if (e.type === 'block') {
         if (e.amount) {
           anim(e.id).flash = nowMs;
@@ -739,8 +746,19 @@
     if (kind === 'hero') showEvents(C.finishHeroAction(game.state, game.phrase.notes));
     game.phrase = null;
     var s = game.state;
+    var boss = game.phaseShift ? C.findEnemy(s, game.phaseShift) : null;
+    game.phaseShift = null;
     if (C.partyDown(s)) { later(600, showDefeat); return; }
     if (C.waveCleared(s)) { later(600, C.isLastWave(s) ? showVictory : showWaveClear); return; }
+    if (boss && boss.hp > 0) {
+      // The tempo change waits until now so no phrase plays across it.
+      startWaveMusic();
+      var sig = C.ENEMIES[boss.type].phase2.attack;
+      showBanner(boss.name + ': phase 2!', 'The tempo rises to ' + C.currentWave(s).bpm + ' BPM. Watch for ' + sig.name);
+      later(1400, kind === 'enemy' ? function () { C.startPlayerTurn(s); enterChoose(); }
+        : C.readyHeroes(s).length ? enterChoose : startEnemyTurn);
+      return;
+    }
     if (kind === 'enemy') {
       var shifted = C.settleShifts(s);
       C.startPlayerTurn(s);
@@ -1105,6 +1123,13 @@
     var flash = a && nowMs - a.flash < 120;
     var body = flash ? '#ffffff' : d.color;
 
+    if (e.phase === C.PHASE_TWO && e.hp > 0) {
+      // Second phase: a red aura that throbs with the beat.
+      var glow = 0.35 + 0.25 * Math.abs(Math.sin(t * Math.PI * C.currentWave(game.state).bpm / 60));
+      g.fillStyle = 'rgba(255, 80, 90, ' + glow.toFixed(2) + ')';
+      g.beginPath(); g.ellipse(x, y - 10, 62 * s, 70 * s, 0, 0, Math.PI * 2); g.fill();
+    }
+
     g.fillStyle = '#00000044';
     g.beginPath(); g.ellipse(p.x, p.y + 34, 34 * s, 8, 0, 0, Math.PI * 2); g.fill();
 
@@ -1405,7 +1430,7 @@
       C.nextWave(game.state);
       hideScreen();
       startWaveMusic();
-      showBanner('Wave ' + (game.state.wave + 1), C.isLastWave(game.state) ? 'Lady Lull herself!' : 'More of the Hush');
+      showBanner('Wave ' + (game.state.wave + 1), C.isLastWave(game.state) ? 'Lady Lull herself. At half health she changes the song' : 'More of the Hush');
       enterChoose();
     },
     retry: retryWave,

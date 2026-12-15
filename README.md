@@ -110,6 +110,13 @@ tells you what is coming:
 
 The music speeds up every wave (100 to 124 BPM).
 
+**Lady Lull** fights alone in the last wave, in two phases. When her health
+falls to half, a "phase 2" banner shows, the music jumps 12 BPM faster and
+she gains **Grand Hush**: one long hold in one lane while hits (and one fake)
+come in the other lane, so keep the hold down while you tap. From then on
+she alternates Grand Hush and Feint, Grand Hush first, and keeps changing
+element. She glows red in phase 2. She is the boss in Custom battle too.
+
 ## Timing calibration
 
 Speakers and Bluetooth headphones add delay. On the title screen choose
