@@ -77,8 +77,8 @@
   }
 
   // Skill shorthand. kind: hit | heal | shield.
-  // target: one (an enemy) or all (every enemy, or the whole band for heal
-  // and shield).
+  // target: one (an enemy), all (every enemy, or the whole band for heal and
+  // shield), ally (one bandmate you pick).
   // Extras: ramp (each hit in a row adds this much power), stun ('one' or
   // 'all', if every note is Great or better), revive (stands downed heroes
   // back up), reflect (shields hit back), gain (Sparks earned).
@@ -148,9 +148,19 @@
         skill2: S('Stagger Blast', 'hit', 'one', 9, 2, '0R 1R 1.5L 2R:1', { stun: 'one' }),
         ult: S('Sonic Boom', 'hit', 'all', 8, 4, '0L 0.5L 1R 1.5R 2L 2.5L 3R:1', { stun: 'all' })
       }
+    },
+    aria: {
+      name: 'Aria', role: 'Singer', maxHp: 100, color: '#e87fb0', element: 'breeze',
+      blurb: 'Heals the bandmate you pick; the ult can bring one back.',
+      skills: {
+        basic: S('Hum', 'hit', 'one', 7, 0, '0R 1L 2R 2.5L 3R'),
+        skill1: S('Soft Verse', 'heal', 'ally', 7, 1, '0L 1R 2L 3R'),
+        skill2: S('Mending Song', 'heal', 'ally', 12, 2, '0L:1 1.5R 2L:1 3R'),
+        ult: S('Curtain Call', 'heal', 'ally', 14, 4, '0L 0.5R 1L 1.5R 2L 3R', { revive: true })
+      }
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira'];
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
 
@@ -306,6 +316,21 @@
     return alive(hero) && !hero.acted && state.sparks >= skill.cost;
   }
 
+  // Bandmates a skill may pick: living ones, plus downed ones for a revive.
+  function allyChoices(state, heroId, skillKey) {
+    var skill = skillOf(heroId, skillKey);
+    if (!skill || skill.target !== 'ally') return [];
+    return state.heroes.filter(function (h) { return alive(h) || skill.revive; });
+  }
+
+  // Default pick for an ally skill: the most hurt bandmate (a downed one
+  // first for a revive).
+  function suggestAlly(state, heroId, skillKey) {
+    var choices = allyChoices(state, heroId, skillKey);
+    if (!choices.length) return null;
+    return choices.slice().sort(function (a, b) { return a.hp / a.maxHp - b.hp / b.maxHp; })[0].id;
+  }
+
   // Between waves: downed heroes get back up, everyone heals a bit.
   function nextWave(state) {
     state.heroes.forEach(function (h) {
@@ -328,17 +353,22 @@
   // ---- Phrases --------------------------------------------------------------
 
   // Start a hero action: spend Sparks, mark acted, return the beat pattern.
-  // targetUid is the enemy for 'one' skills.
-  function beginHeroAction(state, heroId, skillKey, targetUid) {
+  // targetUid is the enemy for 'one' skills, allyId the bandmate for 'ally'.
+  function beginHeroAction(state, heroId, skillKey, targetUid, allyId) {
     if (!canUse(state, heroId, skillKey)) return null;
     var skill = skillOf(heroId, skillKey);
+    if (skill.target === 'ally') {
+      var ok = allyChoices(state, heroId, skillKey).some(function (h) { return h.id === allyId; });
+      if (!ok) allyId = suggestAlly(state, heroId, skillKey);
+      if (!allyId) return null;
+    }
     state.sparks -= skill.cost;
     state.streak = 0;
     findHero(state, heroId).acted = true;
     return skill.pattern.map(function (p) {
       return {
         beat: p.beat, lane: p.lane, hold: p.hold, kind: skill.kind, actor: heroId, skill: skillKey,
-        target: skill.target, targetUid: targetUid,
+        target: skill.target, targetUid: targetUid, allyId: skill.target === 'ally' ? allyId : null,
         power: skill.power, ramp: skill.ramp || 0, stun: skill.stun || null,
         revive: !!skill.revive, reflect: !!skill.reflect
       };
@@ -476,7 +506,8 @@
           grade === 'miss' ? null : elementEdge(heroEl, enemyEl), events);
       });
     } else if (note.kind === 'heal') {
-      state.heroes.forEach(function (h) {
+      var who = note.target === 'ally' ? [findHero(state, note.allyId)].filter(Boolean) : state.heroes;
+      who.forEach(function (h) {
         if (!alive(h)) {
           if (!note.revive || grade === 'miss') return;
           h.hp = Math.round(h.maxHp * SKILL_REVIVE_FRACTION);
@@ -535,7 +566,7 @@
     startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
     waveCleared: waveCleared, partyDown: partyDown, isLastWave: isLastWave,
-    skillOf: skillOf, canUse: canUse,
+    skillOf: skillOf, canUse: canUse, allyChoices: allyChoices, suggestAlly: suggestAlly,
     findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers, settleShifts: settleShifts, nextElement: nextElement,
     beginHeroAction: beginHeroAction, finishHeroAction: finishHeroAction,
     buildEnemyPhrase: buildEnemyPhrase, applyNote: applyNote

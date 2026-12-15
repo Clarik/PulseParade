@@ -20,7 +20,7 @@ test('missing half the notes loses', function () {
 
 test('every possible band of three can win with skilled play', function () {
   var bands = S.allBands();
-  assert.equal(bands.length, 20);
+  assert.equal(bands.length, 35);
   bands.forEach(function (party) {
     assert.equal(S.winRate(S.PROFILES.skilled, party), 1, party.join('/'));
   });

@@ -198,6 +198,43 @@ test('Soothing Peal heals living heroes up to their max, and never a downed one'
   assert.equal(s.heroes[2].hp, 59);
 });
 
+test('single heals only pick living bandmates; a revive may pick a downed one', function () {
+  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+  s.heroes[0].hp = 0;
+  assert.deepEqual(C.allyChoices(s, 'tamba', 'skill1'), []);
+  assert.deepEqual(C.allyChoices(s, 'aria', 'skill1').map(function (h) { return h.id; }), ['tamba', 'aria']);
+  assert.deepEqual(C.allyChoices(s, 'aria', 'ult').map(function (h) { return h.id; }), ['kettle', 'tamba', 'aria']);
+  assert.deepEqual(C.allyChoices(s, 'aria', 'basic'), []);
+  // Asking to heal the downed kettle falls back to a living bandmate.
+  var notes = C.beginHeroAction(s, 'aria', 'skill1', null, 'kettle');
+  assert.notEqual(notes[0].allyId, 'kettle');
+});
+
+test('Soft Verse heals only the picked bandmate', function () {
+  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+  s.heroes.forEach(function (h) { h.hp = 50; });
+  var notes = C.beginHeroAction(s, 'aria', 'skill1', null, 'tamba');
+  C.applyNote(s, notes[0], 'great');
+  assert.equal(C.findHero(s, 'tamba').hp, 58); // 7 * 1.2 = 8.4 -> 8
+  assert.equal(C.findHero(s, 'kettle').hp, 50);
+  assert.equal(C.findHero(s, 'aria').hp, 50);
+  assert.equal(C.suggestAlly(s, 'aria', 'skill1'), 'kettle'); // most hurt by share of max HP
+});
+
+test('Curtain Call can bring a downed bandmate back, then heals them', function () {
+  var s = C.newGame(1, ['kettle', 'tamba', 'aria']);
+  s.sparks = 4;
+  s.heroes[0].hp = 0;
+  assert.equal(C.suggestAlly(s, 'aria', 'ult'), 'kettle');
+  var notes = C.beginHeroAction(s, 'aria', 'ult', null, 'kettle');
+  assert.deepEqual(C.applyNote(s, notes[0], 'miss'), []); // a miss revives nobody
+  var ev = C.applyNote(s, notes[1], 'good');
+  assert.equal(ev[0].type, 'revive');
+  assert.equal(s.heroes[0].hp, 24); // 20% of 120
+  C.applyNote(s, notes[2], 'perfect');
+  assert.equal(s.heroes[0].hp, 45); // + 14 * 1.5
+});
+
 test('Sanctuary Bells revives every downed hero', function () {
   var s = C.newGame(1);
   s.sparks = 4;
@@ -366,7 +403,7 @@ test('choose your own party; invalid parties fall back to the default', function
   assert.deepEqual(C.newGame(1, ['brio', 'brio', 'mira']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.deepEqual(C.newGame(1, ['brio']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.equal(C.validParty(['kettle', 'nobody', 'mira']), false);
-  assert.equal(C.ROSTER.length, 6);
+  assert.equal(C.ROSTER.length, 7);
 });
 
 test('Crescendo grows with each hit in a row and resets on a miss', function () {

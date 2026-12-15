@@ -46,6 +46,7 @@
     state: null,         // Combat state
     heroId: null,        // hero picked in the menu
     targetUid: null,     // enemy picked as target
+    allyPick: null,      // { key, allyId } while picking a bandmate for a skill
     phrase: null,        // { notes, kind, end }
     next: null,          // { at, fn } delayed step between phrases
     floaters: [],
@@ -328,6 +329,7 @@
   function enterChoose() {
     var s = game.state;
     game.mode = 'choose';
+    game.allyPick = null;
     var ready = C.readyHeroes(s);
     if (!ready.length) { startEnemyTurn(); return; }
     var current = C.findHero(s, game.heroId);
@@ -345,7 +347,10 @@
   }
 
   function skillTargetText(skill) {
-    if (skill.kind === 'heal') return skill.revive ? 'heals the band, revives the fallen' : 'heals the band';
+    if (skill.kind === 'heal') {
+      if (skill.target === 'ally') return skill.revive ? 'heals or revives one bandmate' : 'heals one bandmate';
+      return skill.revive ? 'heals the band, revives the fallen' : 'heals the band';
+    }
     if (skill.kind === 'shield') return skill.reflect ? 'shields that hit back' : 'shields the band';
     var t = skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
     if (skill.pattern.some(function (p) { return p.hold; })) t += ', hold notes';
@@ -388,16 +393,26 @@
       return '<button class="' + cls + '" data-action="hero" data-id="' + h.id + '"' +
         (h.acted || h.hp <= 0 ? ' disabled' : '') + '>' + (i + 1) + ' ' + h.name + '<small>' + note + '</small></button>';
     }).join('');
+    var pick = game.allyPick;
     var skills = C.SKILL_KEYS.map(function (key) {
       var sk = heroDef.skills[key];
       var usable = C.canUse(s, game.heroId, key);
-      return '<button data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
+      var cls = pick && pick.key === key ? ' class="picking"' : '';
+      return '<button' + cls + ' data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
         SKILL_LETTER[key] + ' &middot; ' + sk.name + '<small>' + SKILL_LABEL[key] + costHtml(sk) + '<br>' + skillText(sk) + '</small></button>';
     }).join('');
-    var target = C.findEnemy(s, game.targetUid);
-    var side = '<span class="target">Target: <b>' + (target ? target.name : '-') + '</b>' +
-      (target ? edgeWord(heroDef.element, target.element) : '') + '<br>&larr; &rarr; or click</span>' +
-      '<button data-action="endturn">X &middot; End turn</button>';
+    var side;
+    if (pick) {
+      var ally = C.findHero(s, pick.allyId);
+      side = '<span class="target">' + heroDef.skills[pick.key].name + ' on: <b>' + (ally ? ally.name : '-') + '</b><br>' +
+        '&larr; &rarr; or click a bandmate<br>Enter or ' + SKILL_LETTER[pick.key] + ' to play, Esc to cancel</span>' +
+        '<button data-action="allygo">Play it</button><button data-action="allycancel">Cancel</button>';
+    } else {
+      var target = C.findEnemy(s, game.targetUid);
+      side = '<span class="target">Target: <b>' + (target ? target.name : '-') + '</b>' +
+        (target ? edgeWord(heroDef.element, target.element) : '') + '<br>&larr; &rarr; or click</span>' +
+        '<button data-action="endturn">X &middot; End turn</button>';
+    }
     menuEl.innerHTML =
       '<div class="heroes">' + heroes + '</div>' +
       '<div class="skills">' + skills + '</div>' +
@@ -411,6 +426,36 @@
     var h = C.findHero(game.state, id);
     if (!h || h.hp <= 0 || h.acted) return;
     game.heroId = id;
+    game.allyPick = null;
+    renderMenu();
+  }
+
+  function cycleAlly(dir) {
+    var p = game.allyPick;
+    var list = C.allyChoices(game.state, game.heroId, p.key);
+    if (!list.length) return;
+    var idx = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].id === p.allyId) idx = i;
+    p.allyId = list[(idx + dir + list.length) % list.length].id;
+    renderMenu();
+  }
+
+  function pickAlly(id) {
+    var p = game.allyPick;
+    if (!C.allyChoices(game.state, game.heroId, p.key).some(function (h) { return h.id === id; })) return;
+    p.allyId = id;
+    confirmAlly();
+  }
+
+  function confirmAlly() {
+    var p = game.allyPick;
+    if (!p) return;
+    game.allyPick = null;
+    playSkill(p.key, p.allyId);
+  }
+
+  function cancelAlly() {
+    game.allyPick = null;
     renderMenu();
   }
 
@@ -423,14 +468,29 @@
     renderMenu();
   }
 
+  // A skill key was pressed: skills aimed at a bandmate ask who first.
   function useSkill(key) {
     var s = game.state;
-    var hero = C.HEROES[game.heroId];
-    if (s.sparks < hero.skills[key].cost) {
+    var sk = C.HEROES[game.heroId].skills[key];
+    if (game.allyPick && game.allyPick.key === key) { confirmAlly(); return; }
+    if (s.sparks < sk.cost) {
       showBanner('Not enough Sparks', 'Basic and Skill 1 earn Sparks when most notes land');
       return;
     }
-    var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid);
+    if (!C.canUse(s, game.heroId, key)) return;
+    if (sk.target === 'ally') {
+      game.allyPick = { key: key, allyId: C.suggestAlly(s, game.heroId, key) };
+      renderMenu();
+      return;
+    }
+    game.allyPick = null;
+    playSkill(key, null);
+  }
+
+  function playSkill(key, allyId) {
+    var s = game.state;
+    var hero = C.HEROES[game.heroId];
+    var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid, allyId);
     if (!pattern) return;
     hideMenu();
     var sk = hero.skills[key];
@@ -438,6 +498,7 @@
   }
 
   function endTurn() {
+    game.allyPick = null;
     game.state.heroes.forEach(function (h) { h.acted = true; });
     hideMenu();
     startEnemyTurn();
@@ -782,11 +843,16 @@
     var x = p.x + bumpOffset(a, nowMs) + shakeOffset(a, nowMs);
     var y = p.y - (down ? -14 : pulse * 4);
 
-    // Selection ring.
+    // Selection ring, and a green arrow over the bandmate being picked.
     if (game.mode === 'choose' && h.id === game.heroId && !game.paused) {
       g.strokeStyle = '#ffe066';
       g.lineWidth = 3;
       g.beginPath(); g.ellipse(p.x, p.y + 34, 40, 10, 0, 0, Math.PI * 2); g.stroke();
+    }
+    if (game.mode === 'choose' && game.allyPick && game.allyPick.allyId === h.id && !game.paused) {
+      var ay = p.y - 108 + Math.sin(nowMs / 160) * 4;
+      g.fillStyle = '#7ee081';
+      g.beginPath(); g.moveTo(p.x - 10, ay); g.lineTo(p.x + 10, ay); g.lineTo(p.x, ay + 14); g.closePath(); g.fill();
     }
     g.fillStyle = '#00000044';
     g.beginPath(); g.ellipse(p.x, p.y + 34, 34, 8, 0, 0, Math.PI * 2); g.fill();
@@ -1198,6 +1264,8 @@
     retry: retryWave,
     hero: function (el) { selectHero(el.getAttribute('data-id')); },
     skill: function (el) { useSkill(el.getAttribute('data-skill')); },
+    allygo: confirmAlly,
+    allycancel: cancelAlly,
     endturn: endTurn
   };
 
@@ -1247,10 +1315,13 @@
       var p = enemyPos(en.uid);
       if (Math.abs(x - p.x) < 55 && y > p.y - 110 && y < p.y + 80) hit = en.uid;
     });
-    if (hit) { game.targetUid = hit; renderMenu(); return; }
+    if (hit && !game.allyPick) { game.targetUid = hit; renderMenu(); return; }
     game.state.heroes.forEach(function (h) {
       var p = heroPos(h.id);
-      if (Math.abs(x - p.x) < 50 && y > p.y - 80 && y < p.y + 80) selectHero(h.id);
+      if (Math.abs(x - p.x) < 50 && y > p.y - 80 && y < p.y + 80) {
+        if (game.allyPick) pickAlly(h.id);
+        else selectHero(h.id);
+      }
     });
   });
 
@@ -1259,6 +1330,7 @@
     var k = e.key.toLowerCase();
     if (KEY_LANES[k]) { e.preventDefault(); onPress(KEY_LANES[k], e.timeStamp); return; }
     if (k === 'h') { setHints(hintsEl.classList.contains('hidden')); return; }
+    if (k === 'escape' && game.allyPick && game.mode === 'choose' && !game.paused) { cancelAlly(); return; }
     if (k === 'escape' || k === 'p') { if (game.paused) resume(); else pause(); return; }
     if (k === 'enter' && !screenEl.classList.contains('hidden')) {
       var primary = screenEl.querySelector('button.primary');
@@ -1271,6 +1343,17 @@
       return;
     }
     if (game.mode !== 'choose' || game.paused) return;
+    if (game.allyPick) {
+      if (k === 'arrowleft' || k === 'arrowup') { e.preventDefault(); cycleAlly(-1); }
+      else if (k === 'arrowright' || k === 'arrowdown') { e.preventDefault(); cycleAlly(1); }
+      else if (k === 'enter' || k === ' ') { e.preventDefault(); confirmAlly(); }
+      else if (SKILL_KEY[k]) useSkill(SKILL_KEY[k]);
+      else if (/^[1-3]$/.test(k)) {
+        var mate = game.state.heroes[parseInt(k, 10) - 1];
+        if (mate) pickAlly(mate.id);
+      }
+      return;
+    }
     if (k === '1' || k === '2' || k === '3') {
       var h = game.state.heroes[parseInt(k, 10) - 1];
       if (h) selectHero(h.id);

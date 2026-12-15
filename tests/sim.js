@@ -56,7 +56,7 @@ function sim(profile, seed, party) {
       if (!h) break;
       var key = chooseSkill(s, h);
       var target = bestTarget(s, h.id);
-      var notes = C.beginHeroAction(s, h.id, key, target.uid);
+      var notes = C.beginHeroAction(s, h.id, key, target.uid, C.suggestAlly(s, h.id, key));
       notes.forEach(function (n) { n.grade = pick(); C.applyNote(s, n, n.grade); });
       C.finishHeroAction(s, notes);
     }

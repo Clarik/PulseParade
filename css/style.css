@@ -53,6 +53,7 @@ button.primary:hover { background: #f39652; }
 #menu .heroes small, #menu .skills small { display: block; opacity: 0.75; font-size: 0.8em; }
 #menu .skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #menu .skills button { text-align: left; padding: 4px 8px; }
+#menu .skills button.picking { border-color: #7ee081; box-shadow: 0 0 0 2px #7ee08155; }
 #menu em.strong { color: #ffb347; font-style: normal; font-weight: bold; }
 #menu em.weak { color: #b0a8c4; font-style: normal; }
 #menu .side { display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: right; }
@@ -114,7 +115,7 @@ button.primary:hover { background: #f39652; }
 .pad.lit[data-lane="R"] { background: #6ec6ff66; }
 
 /* Hero select */
-.roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 900px; }
+.roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 900px; }
 .hero-card {
   position: relative; text-align: left; padding: 8px 10px; font-size: clamp(10px, 1.4vw, 13px);
   border-left: 6px solid var(--c); display: flex; flex-direction: column; gap: 2px;
