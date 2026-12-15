@@ -79,3 +79,41 @@ test('calibrationOffset ignores stray taps and handles no data', function () {
   var off = R.calibrationOffset([0.98, 2.02], [1, 2]);
   assert.ok(Math.abs(off) < 1e-9);
 });
+
+test('hold: press on the beat and keep holding to the end', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L', hold: 2 }], 0, 120); // 0 to 1 s
+  assert.equal(notes[0].endTime, 1);
+  var n = R.judgePress(notes, 'L', 0.06);
+  assert.equal(n, notes[0]);
+  assert.equal(n.judged, false);
+  assert.equal(n.pressGrade, 'great');
+  assert.deepEqual(R.expireNotes(notes, 0.5), []); // held notes never expire
+  assert.deepEqual(R.updateHolds(notes, 0.9), []);
+  var done = R.updateHolds(notes, 1.0);
+  assert.equal(done.length, 1);
+  assert.equal(notes[0].grade, 'great');
+  assert.equal(R.lastTime(notes), 1);
+});
+
+test('hold: letting go early is a miss, letting go near the end is fine', function () {
+  var a = R.scheduleNotes([{ beat: 0, lane: 'R', hold: 2 }], 0, 120);
+  R.judgePress(a, 'R', 0);
+  assert.equal(R.releasePress(a, 'R', 0.5).grade, 'miss');
+  var b = R.scheduleNotes([{ beat: 0, lane: 'R', hold: 2 }], 0, 120);
+  R.judgePress(b, 'R', 0);
+  assert.equal(R.releasePress(b, 'L', 0.95), null); // other lane
+  assert.equal(R.releasePress(b, 'R', 0.9).grade, 'perfect');
+});
+
+test('hold: never pressed expires as a miss', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L', hold: 2 }], 0, 120);
+  assert.equal(R.expireNotes(notes, 0.2)[0].grade, 'miss');
+});
+
+test('decoy: pressing it is a miss, leaving it is a perfect', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L', decoy: true }, { beat: 1, lane: 'L', decoy: true }], 0, 120);
+  assert.equal(R.judgePress(notes, 'L', 0.02).grade, 'miss');
+  var left = R.expireNotes(notes, 0.7);
+  assert.equal(left.length, 1);
+  assert.equal(left[0].grade, 'perfect');
+});

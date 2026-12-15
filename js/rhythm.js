@@ -3,6 +3,12 @@
  * Pure functions, no DOM or audio. Works as a classic browser script
  * (window.Rhythm) and as a Node module (for tests).
  * All times are in seconds on the music clock.
+ *
+ * Note types:
+ *   tap   - press on the beat.
+ *   hold  - has `hold` (beats): press on the beat and keep holding until it ends.
+ *   decoy - has `decoy: true`: a fake. Pressing it counts as a miss,
+ *           letting it pass counts as perfect.
  */
 (function (root, factory) {
   var api = factory();
@@ -36,7 +42,9 @@
       var note = {};
       for (var k in n) note[k] = n[k];
       note.time = startTime + n.beat * spb;
+      if (n.hold) note.endTime = startTime + (n.beat + n.hold) * spb;
       note.judged = false;
+      note.holding = false;
       note.grade = null;
       return note;
     });
@@ -51,13 +59,15 @@
   }
 
   // Judge a press in `lane` at `time`. Picks the closest unjudged note in that
-  // lane inside the Good window. Marks it judged. Returns the result or null.
+  // lane inside the Good window. Returns that note or null.
+  // A tap is judged at once. A decoy is judged as a miss. A hold starts
+  // holding (note.pressGrade) and is judged later by releasePress/updateHolds.
   function judgePress(notes, lane, time) {
     var best = null;
     var bestAbs = Infinity;
     for (var i = 0; i < notes.length; i++) {
       var n = notes[i];
-      if (n.judged || n.lane !== lane) continue;
+      if (n.judged || n.holding || n.lane !== lane) continue;
       var dt = time - n.time;
       var a = Math.abs(dt);
       if (a <= WINDOWS.good && a < bestAbs) {
@@ -66,21 +76,66 @@
       }
     }
     if (!best) return null;
-    best.judged = true;
     best.dt = time - best.time;
-    best.grade = grade(best.dt);
+    if (best.decoy) {
+      best.judged = true;
+      best.grade = 'miss';
+    } else if (best.hold) {
+      best.holding = true;
+      best.pressGrade = grade(best.dt);
+    } else {
+      best.judged = true;
+      best.grade = grade(best.dt);
+    }
     return best;
   }
 
-  // Mark every unjudged note that is past the Good window as a miss.
-  // Returns the notes that were just missed.
+  // Letting go of `lane`. Ends a hold: full grade if held to (nearly) the end,
+  // a miss if let go too early. Returns the judged hold note or null.
+  function releasePress(notes, lane, time) {
+    for (var i = 0; i < notes.length; i++) {
+      var n = notes[i];
+      if (!n.holding || n.lane !== lane) continue;
+      n.holding = false;
+      n.judged = true;
+      n.grade = time >= n.endTime - WINDOWS.good ? n.pressGrade : 'miss';
+      return n;
+    }
+    return null;
+  }
+
+  // Holds still held when they end are complete. Returns the notes just judged.
+  function updateHolds(notes, time) {
+    var done = [];
+    for (var i = 0; i < notes.length; i++) {
+      var n = notes[i];
+      if (n.holding && time >= n.endTime) {
+        n.holding = false;
+        n.judged = true;
+        n.grade = n.pressGrade;
+        done.push(n);
+      }
+    }
+    return done;
+  }
+
+  // Time the last note of a list finishes.
+  function lastTime(notes) {
+    var t = -Infinity;
+    for (var i = 0; i < notes.length; i++) t = Math.max(t, notes[i].endTime || notes[i].time);
+    return t;
+  }
+
+  // Mark every unjudged note that is past the Good window without a press:
+  // a miss, or a perfect for a decoy you rightly left alone.
+  // Returns the notes that were just judged.
   function expireNotes(notes, time) {
     var missed = [];
     for (var i = 0; i < notes.length; i++) {
       var n = notes[i];
-      if (!n.judged && time - n.time > WINDOWS.good) {
+      if (!n.judged && !n.holding && time - n.time > WINDOWS.good) {
         n.judged = true;
-        n.grade = 'miss';
+        n.grade = n.decoy ? 'perfect' : 'miss';
         missed.push(n);
       }
     }
@@ -119,6 +174,9 @@
     scheduleNotes: scheduleNotes,
     nextBeatAfter: nextBeatAfter,
     judgePress: judgePress,
+    releasePress: releasePress,
+    updateHolds: updateHolds,
+    lastTime: lastTime,
     expireNotes: expireNotes,
     allJudged: allJudged,
     calibrationOffset: calibrationOffset
