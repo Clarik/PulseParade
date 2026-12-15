@@ -24,6 +24,33 @@
   var REVIVE_FRACTION = 0.3;
   var WAVE_HEAL_FRACTION = 0.3;
 
+  // Three elements in a cycle: each one beats the next.
+  //   Boom (drums) drowns out Twang (strings),
+  //   Twang (strings) cuts through Breeze (winds),
+  //   Breeze (winds) carries Boom away.
+  var ELEMENTS = {
+    boom: { name: 'Boom', color: '#ff7a45', beats: 'twang' },
+    twang: { name: 'Twang', color: '#c58cff', beats: 'breeze' },
+    breeze: { name: 'Breeze', color: '#5fd4c0', beats: 'boom' }
+  };
+  var ELEMENT_ORDER = ['boom', 'twang', 'breeze'];
+  var ADVANTAGE = 1.5;
+  var DISADVANTAGE = 0.75;
+
+  // Damage multiplier when `att` hits `def`.
+  function elementMult(att, def) {
+    if (!att || !def || !ELEMENTS[att] || !ELEMENTS[def]) return 1;
+    if (ELEMENTS[att].beats === def) return ADVANTAGE;
+    if (ELEMENTS[def].beats === att) return DISADVANTAGE;
+    return 1;
+  }
+
+  // 'strong', 'weak' or null, for the popup.
+  function elementEdge(att, def) {
+    var m = elementMult(att, def);
+    return m > 1 ? 'strong' : m < 1 ? 'weak' : null;
+  }
+
   // Beat patterns as text, one token per note:
   //   "1.5R"  tap on beat 1.5 in the right lane (L = F key, R = J key)
   //   "0L:2"  hold from beat 0 for 2 beats
@@ -45,7 +72,7 @@
   // its next attack if every note is Great or better).
   var HEROES = {
     kettle: {
-      name: 'Kettle', role: 'Drummer', maxHp: 120, color: '#e8843c',
+      name: 'Kettle', role: 'Drummer', maxHp: 120, color: '#e8843c', element: 'boom',
       blurb: 'Big hits on one enemy.',
       skills: {
         attack: { name: 'Thump', kind: 'hit', target: 'one', power: 10, cost: 0, pattern: P('0L 1L 2R 3L') },
@@ -53,7 +80,7 @@
       }
     },
     reed: {
-      name: 'Reed', role: 'Piper', maxHp: 95, color: '#4fb39a',
+      name: 'Reed', role: 'Piper', maxHp: 95, color: '#4fb39a', element: 'breeze',
       blurb: 'Hits every enemy at once.',
       skills: {
         attack: { name: 'Gust Trill', kind: 'hit', target: 'all', power: 5, cost: 0, pattern: P('0R 0.5R 1L 2R 2.5R 3L') },
@@ -61,7 +88,7 @@
       }
     },
     chime: {
-      name: 'Chime', role: 'Bell keeper', maxHp: 100, color: '#b57ee0',
+      name: 'Chime', role: 'Bell keeper', maxHp: 100, color: '#b57ee0', element: 'twang',
       blurb: 'Heals the whole band.',
       skills: {
         attack: { name: 'Ding', kind: 'hit', target: 'one', power: 7, cost: 0, pattern: P('0L 1R 2L 3R') },
@@ -69,7 +96,7 @@
       }
     },
     brio: {
-      name: 'Brio', role: 'Fiddler', maxHp: 105, color: '#d9534f',
+      name: 'Brio', role: 'Fiddler', maxHp: 105, color: '#d9534f', element: 'twang',
       blurb: 'Long held notes; a crescendo that grows with every hit in a row.',
       skills: {
         attack: { name: 'Long Bow', kind: 'hit', target: 'one', power: 20, cost: 0, pattern: P('0L:1.5 2R:1.5') },
@@ -77,7 +104,7 @@
       }
     },
     tamba: {
-      name: 'Tamba', role: 'Tambourinist', maxHp: 125, color: '#d4b23a',
+      name: 'Tamba', role: 'Tambourinist', maxHp: 125, color: '#d4b23a', element: 'boom',
       blurb: 'Shakes up shields that soak the next enemy hits.',
       skills: {
         attack: { name: 'Jingle', kind: 'hit', target: 'one', power: 6, cost: 0, pattern: P('0L 0.5R 1L 2R 3R') },
@@ -85,7 +112,7 @@
       }
     },
     mira: {
-      name: 'Mira', role: 'Horn player', maxHp: 110, color: '#5fa8d3',
+      name: 'Mira', role: 'Horn player', maxHp: 110, color: '#5fa8d3', element: 'breeze',
       blurb: 'A clean blast stuns an enemy so it skips its attack.',
       skills: {
         attack: { name: 'Blare', kind: 'hit', target: 'one', power: 9, cost: 0, pattern: P('0L 1L 2R 3R') },
@@ -101,23 +128,23 @@
   // before the notes arrive. Lanes may be mirrored at random.
   var ENEMIES = {
     moth: {
-      name: 'Mumblemoth', maxHp: 90, damage: 10, color: '#7d8bb0', size: 0.8,
+      name: 'Mumblemoth', maxHp: 90, damage: 10, color: '#7d8bb0', element: 'breeze', size: 0.8,
       attack: { name: 'Flutter', tag: 'FLUTTER: double tap', pattern: P('0L 0.5L') }
     },
     slug: {
-      name: 'Static Slug', maxHp: 140, damage: 14, color: '#8fae5a', size: 0.9,
+      name: 'Static Slug', maxHp: 140, damage: 14, color: '#8fae5a', element: 'boom', size: 0.9,
       attack: { name: 'Crackle', tag: 'OFF-BEAT: between beats', pattern: P('0.5L 1.5R') }
     },
     wisp: {
-      name: 'Tremble Wisp', maxHp: 75, damage: 8, color: '#8fd3e0', size: 0.8,
+      name: 'Tremble Wisp', maxHp: 75, damage: 8, color: '#8fd3e0', element: 'twang', size: 0.8,
       attack: { name: 'Shiver', tag: 'TRIPLET: three quick', pattern: P('0L 1/3L 2/3R') }
     },
     golem: {
-      name: 'Mute Golem', maxHp: 280, damage: 36, color: '#8a8378', size: 1.2,
+      name: 'Mute Golem', maxHp: 280, damage: 36, color: '#8a8378', element: 'boom', size: 1.2,
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 650, damage: 19, color: '#5b4a8a', size: 1.4, boss: true,
+      name: 'Lady Lull', maxHp: 650, damage: 19, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') }
     }
   };
@@ -148,9 +175,10 @@
     return 1 + Math.min(combo, COMBO_CAP) * COMBO_STEP;
   }
 
-  // Damage one attack note deals to one enemy.
-  function noteDamage(power, grade, combo) {
-    return Math.round(power * HIT_MULT[grade] * comboBonus(combo || 0));
+  // Damage one attack note deals to one enemy. `mult` covers the element
+  // edge (default 1).
+  function noteDamage(power, grade, combo, mult) {
+    return Math.round(power * HIT_MULT[grade] * comboBonus(combo || 0) * (mult === undefined ? 1 : mult));
   }
 
   // HP one heal note restores (or shield it adds) to one hero.
@@ -172,7 +200,7 @@
 
   function makeEnemy(type, index) {
     var d = ENEMIES[type];
-    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false };
+    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element };
   }
 
   function validParty(party) {
@@ -214,6 +242,7 @@
 
   // New player turn: everyone may act again; shields from last turn fade.
   function startPlayerTurn(state) {
+    settleShifts(state);
     state.heroes.forEach(function (h) { h.acted = false; h.shield = 0; });
   }
 
@@ -310,8 +339,25 @@
         end = Math.max(end, p.beat + (p.hold || 0));
       });
       cursor += Math.ceil(end) + 1;
+      // A shifting boss changes element after each attack (shown on screen).
+      if (d.shifts) e.nextElement = nextElement(e.element);
     });
     return notes;
+  }
+
+  function nextElement(el) {
+    return ELEMENT_ORDER[(ELEMENT_ORDER.indexOf(el) + 1) % ELEMENT_ORDER.length];
+  }
+
+  // Called when the enemy phrase is over: shifting enemies take their new
+  // element. Returns the enemies that shifted.
+  function settleShifts(state) {
+    return state.enemies.filter(function (e) {
+      if (!e.nextElement) return false;
+      e.element = e.nextElement;
+      delete e.nextElement;
+      return alive(e);
+    });
   }
 
   function stunnedSkippers(state) {
@@ -347,10 +393,12 @@
       // Combo and streak counted before this note, so the first gets no bonus.
       var combo = grade === 'miss' ? 0 : state.combo - 1;
       var power = note.power * (1 + (note.ramp || 0) * (grade === 'miss' ? 0 : state.streak - 1));
+      var heroEl = HEROES[note.actor] ? HEROES[note.actor].element : null;
       targets.forEach(function (e) {
-        var dmg = Math.min(e.hp, noteDamage(power, grade, combo));
+        var enemyEl = e.element;
+        var dmg = Math.min(e.hp, noteDamage(power, grade, combo, elementMult(heroEl, enemyEl)));
         e.hp -= dmg;
-        events.push({ type: 'damage', side: 'enemy', id: e.uid, amount: dmg, grade: grade });
+        events.push({ type: 'damage', side: 'enemy', id: e.uid, amount: dmg, grade: grade, edge: grade === 'miss' ? null : elementEdge(heroEl, enemyEl) });
         if (e.hp <= 0) events.push({ type: 'ko', side: 'enemy', id: e.uid });
       });
     } else if (note.kind === 'heal') {
@@ -375,13 +423,15 @@
         events.push({ type: 'dodge', side: 'hero', id: hero.id, amount: 0, grade: grade });
         return events;
       }
+      var attEl = attacker.element, heroDefEl = HEROES[hero.id].element;
       // Pressing a decoy hurts as much as missing a real hit.
-      var raw = blockedDamage(note.raw, note.decoy ? 'miss' : grade);
+      var raw = blockedDamage(note.raw * elementMult(attEl, heroDefEl), note.decoy ? 'miss' : grade);
       var soaked = Math.min(hero.shield, raw);
       hero.shield -= soaked;
       var taken = Math.min(hero.hp, raw - soaked);
       hero.hp -= taken;
-      events.push({ type: 'block', side: 'hero', id: hero.id, amount: taken, soaked: soaked, grade: grade, attacker: attacker.uid, fooled: !!note.decoy });
+      events.push({ type: 'block', side: 'hero', id: hero.id, amount: taken, soaked: soaked, grade: grade,
+        attacker: attacker.uid, fooled: !!note.decoy, edge: raw > 0 ? elementEdge(attEl, heroDefEl) : null });
       if (hero.hp <= 0) events.push({ type: 'ko', side: 'hero', id: hero.id });
     }
     return events;
@@ -391,13 +441,15 @@
     HIT_MULT: HIT_MULT, BLOCK_TAKEN: BLOCK_TAKEN, GROOVE_GAIN: GROOVE_GAIN, GROOVE_MAX: GROOVE_MAX,
     HEROES: HEROES, ROSTER: ROSTER, DEFAULT_PARTY: DEFAULT_PARTY, PARTY_SIZE: PARTY_SIZE,
     ENEMIES: ENEMIES, WAVES: WAVES, parsePattern: P,
+    ELEMENTS: ELEMENTS, ELEMENT_ORDER: ELEMENT_ORDER, ADVANTAGE: ADVANTAGE, DISADVANTAGE: DISADVANTAGE,
+    elementMult: elementMult, elementEdge: elementEdge,
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,
     healAmount: healAmount, blockedDamage: blockedDamage,
     validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave,
     startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
     waveCleared: waveCleared, partyDown: partyDown, isLastWave: isLastWave,
-    canUse: canUse, findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers,
+    canUse: canUse, findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers, settleShifts: settleShifts, nextElement: nextElement,
     beginHeroAction: beginHeroAction, finishHeroAction: finishHeroAction,
     buildEnemyPhrase: buildEnemyPhrase, applyNote: applyNote
   };

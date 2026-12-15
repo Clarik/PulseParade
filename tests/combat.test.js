@@ -30,6 +30,86 @@ test('healAmount uses the hit multipliers', function () {
   assert.equal(C.healAmount(6, 'miss'), 0);
 });
 
+test('elements form a cycle: each beats the next and loses to the one before', function () {
+  var order = C.ELEMENT_ORDER;
+  assert.equal(order.length, 3);
+  order.forEach(function (el, i) {
+    var next = order[(i + 1) % 3];
+    assert.equal(C.ELEMENTS[el].beats, next);
+    assert.equal(C.elementMult(el, next), 1.5);
+    assert.equal(C.elementMult(next, el), 0.75);
+    assert.equal(C.elementMult(el, el), 1);
+    assert.equal(C.elementEdge(el, next), 'strong');
+    assert.equal(C.elementEdge(next, el), 'weak');
+    assert.equal(C.elementEdge(el, el), null);
+  });
+  assert.equal(C.elementMult('boom', 'twang'), C.ADVANTAGE);
+  assert.equal(C.elementMult('boom', null), 1);
+  assert.equal(C.noteDamage(10, 'perfect', 0, 1.5), 23); // 22.5 -> 23
+});
+
+test('every hero and enemy has an element, and each element has at least two heroes', function () {
+  var count = {};
+  C.ROSTER.forEach(function (id) {
+    var el = C.HEROES[id].element;
+    assert.ok(C.ELEMENTS[el], id);
+    count[el] = (count[el] || 0) + 1;
+  });
+  C.ELEMENT_ORDER.forEach(function (el) { assert.ok(count[el] >= 2, el); });
+  Object.keys(C.ENEMIES).forEach(function (k) { assert.ok(C.ELEMENTS[C.ENEMIES[k].element], k); });
+});
+
+test('hero hits: strong element x1.5, weak x0.75, with the edge on the event', function () {
+  var s = C.newGame(1); // kettle (Boom), reed (Breeze), chime (Twang) vs two Breeze moths
+  var moth = s.enemies[0];
+  var ev = C.applyNote(s, C.beginHeroAction(s, 'chime', 'attack', moth.uid)[0], 'perfect');
+  assert.equal(ev[0].amount, 16); // 7 * 1.5 * 1.5 = 15.75 -> 16
+  assert.equal(ev[0].edge, 'strong');
+  s.combo = 0;
+  ev = C.applyNote(s, C.beginHeroAction(s, 'kettle', 'attack', moth.uid)[0], 'perfect');
+  assert.equal(ev[0].amount, 11); // 10 * 1.5 * 0.75 = 11.25 -> 11
+  assert.equal(ev[0].edge, 'weak');
+  s.combo = 0;
+  ev = C.applyNote(s, C.beginHeroAction(s, 'reed', 'attack', null)[0], 'perfect');
+  assert.equal(ev[0].edge, null); // Breeze on Breeze
+  assert.equal(C.applyNote(s, C.beginHeroAction(C.newGame(1), 'chime', 'attack', moth.uid)[0], 'miss')[0].edge, null);
+});
+
+test('enemy hits use elements too', function () {
+  var s = C.newGame(1);
+  var moth = s.enemies[0];
+  function hit(heroId) { return { kind: 'block', attacker: moth.uid, heroId: heroId, raw: 10 }; }
+  var ev = C.applyNote(s, hit('kettle'), 'miss'); // Breeze beats Boom
+  assert.equal(ev[0].amount, 15);
+  assert.equal(ev[0].edge, 'strong');
+  ev = C.applyNote(s, hit('chime'), 'miss'); // Twang beats Breeze
+  assert.equal(ev[0].amount, 8); // 7.5 -> 8
+  assert.equal(ev[0].edge, 'weak');
+  ev = C.applyNote(s, hit('reed'), 'perfect');
+  assert.equal(ev[0].amount, 0);
+  assert.equal(ev[0].edge, null);
+});
+
+test('Lady Lull shifts element after each attack', function () {
+  var s = C.newGame(3);
+  C.startWave(s, 4);
+  var lull = s.enemies[0];
+  assert.equal(lull.element, 'twang');
+  C.buildEnemyPhrase(s);
+  assert.equal(lull.element, 'twang'); // still Twang while her notes play
+  assert.deepEqual(C.settleShifts(s).map(function (e) { return e.uid; }), [lull.uid]);
+  assert.equal(lull.element, 'breeze');
+  C.buildEnemyPhrase(s);
+  C.startPlayerTurn(s);
+  assert.equal(lull.element, 'boom');
+  assert.equal(s.enemies[1].element, 'boom'); // the slug never shifts
+  // A stunned Lull skips her attack and keeps her element.
+  lull.stunned = true;
+  C.buildEnemyPhrase(s);
+  C.startPlayerTurn(s);
+  assert.equal(lull.element, 'boom');
+});
+
 test('newGame builds three heroes and the first wave', function () {
   var s = C.newGame(1);
   assert.deepEqual(s.heroes.map(function (h) { return h.id; }), ['kettle', 'reed', 'chime']);
@@ -48,20 +128,20 @@ test('specials need groove; attacks mark the hero as acted', function () {
   assert.equal(C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid), null);
 });
 
-test('a perfect Thump on a moth: damage grows with combo and KOs it', function () {
+test('a perfect Ding on a moth: damage grows with combo and KOs it', function () {
   var s = C.newGame(1);
   var moth = s.enemies[0];
   moth.hp = 40; // already worn down
-  var notes = C.beginHeroAction(s, 'kettle', 'attack', moth.uid);
+  var notes = C.beginHeroAction(s, 'chime', 'attack', moth.uid);
   var dealt = [];
   notes.forEach(function (n) {
     C.applyNote(s, n, 'perfect').forEach(function (e) { if (e.type === 'damage') dealt.push(e.amount); });
   });
-  // 15, 15*1.03, 15*1.06 -> 15, 15, 16: the third is capped at the moth's last 10 HP,
-  // and the fourth note (15*1.09 -> 16) moves on to the second moth.
-  assert.deepEqual(dealt, [15, 15, 10, 16]);
+  // Twang on Breeze is strong: 15.75, *1.03, *1.06 -> 16, 16, 17: the third is
+  // capped at the moth's last 8 HP, and the fourth (15.75 * 1.09 -> 17) moves on.
+  assert.deepEqual(dealt, [16, 16, 8, 17]);
   assert.equal(moth.hp, 0);
-  assert.equal(s.enemies[1].hp, 90 - 16);
+  assert.equal(s.enemies[1].hp, 90 - 17);
   assert.equal(s.combo, 4);
   assert.equal(s.groove, 24);
 });
@@ -81,7 +161,7 @@ test('a hit aimed at a fallen enemy moves to the next living one', function () {
   var notes = C.beginHeroAction(s, 'kettle', 'attack', s.enemies[0].uid);
   var ev = C.applyNote(s, notes[0], 'good');
   assert.equal(ev[0].id, s.enemies[1].uid);
-  assert.equal(s.enemies[1].hp, 90 - 8);
+  assert.equal(s.enemies[1].hp, 90 - 6); // 10 * 0.8 * 0.75 (Boom on Breeze is weak)
 });
 
 test('Gust Trill hits every living enemy', function () {
@@ -148,7 +228,8 @@ test('blocking reduces damage and can knock a hero out', function () {
   var notes = C.buildEnemyPhrase(s);
   var hero = C.findHero(s, notes[0].heroId);
   C.applyNote(s, notes[0], 'great');
-  assert.equal(hero.hp, hero.maxHp - 3); // 10 * 0.25 = 2.5 -> 3
+  var mult = C.elementMult('breeze', C.HEROES[hero.id].element);
+  assert.equal(hero.hp, hero.maxHp - C.blockedDamage(10 * mult, 'great'));
   hero.hp = 5;
   var ev = C.applyNote(s, Object.assign({}, notes[0], { heroId: hero.id }), 'miss');
   assert.equal(hero.hp, 0);
@@ -166,7 +247,7 @@ test('decoys: leaving one alone dodges, pressing it hurts in full', function () 
   assert.equal(s.groove, 0); // no groove for dodging
   ev = C.applyNote(s, decoy, 'miss');
   assert.equal(ev[0].fooled, true);
-  assert.equal(hero.hp, hero.maxHp - 19);
+  assert.equal(hero.hp, hero.maxHp - Math.round(19 * C.elementMult('twang', C.HEROES[hero.id].element)));
 });
 
 test('a dead attacker does no damage', function () {
@@ -234,10 +315,10 @@ test('Crescendo grows with each hit in a row and resets on a miss', function () 
   var d1 = hit(notes[0], 'perfect');
   var d2 = hit(notes[1], 'perfect');
   var d3 = hit(notes[2], 'perfect');
-  assert.equal(d1, 11); // 7 * 1.5 = 10.5 -> 11
+  assert.equal(d1, 16); // 7 * 1.5, x1.5 Twang on a Breeze moth = 15.75 -> 16
   assert.ok(d2 > d1 && d3 > d2);
   hit(notes[3], 'miss');
-  assert.equal(hit(notes[4], 'perfect'), 11);
+  assert.equal(hit(notes[4], 'perfect'), 16);
 });
 
 test('Long Bow uses hold notes', function () {
@@ -255,9 +336,10 @@ test('Shake Shield soaks enemy damage, then fades next turn', function () {
   var hit = C.buildEnemyPhrase(s)[0];
   var hero = C.findHero(s, hit.heroId);
   var ev = C.applyNote(s, hit, 'miss');
-  assert.equal(ev[0].soaked, 10);
+  var raw = C.blockedDamage(10 * C.elementMult('breeze', C.HEROES[hero.id].element), 'miss');
+  assert.equal(ev[0].soaked, raw);
   assert.equal(hero.hp, hero.maxHp);
-  assert.equal(hero.shield, 56);
+  assert.equal(hero.shield, 66 - raw);
   C.startPlayerTurn(s);
   assert.equal(hero.shield, 0);
 });

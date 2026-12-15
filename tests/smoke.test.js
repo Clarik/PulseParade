@@ -239,3 +239,28 @@ test('a stunned enemy is shown and skips the enemy turn', function () {
   h.wait(1.5);
   assert.equal(h.game.mode, 'choose');
 });
+
+test('strong hits say so, and the target line shows the edge', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('1'); // Kettle (Boom) vs Breeze moths
+  assert.ok(h.els.menu.innerHTML.indexOf('class="weak"') >= 0);
+  h.key('3'); // Chime (Twang)
+  assert.ok(h.els.menu.innerHTML.indexOf('class="strong"') >= 0);
+  h.key('q');
+  h.playPhrase(0);
+  var texts = h.game.floaters.map(function (f) { return f.text; });
+  assert.ok(texts.some(function (t) { return /Strong!$/.test(t); }), texts.join('|'));
+});
+
+test('Lady Lull shifts her element after she attacks', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.Combat.startWave(h.game.state, 4);
+  var lull = h.game.state.enemies[0];
+  assert.equal(lull.element, 'twang');
+  h.key('x');
+  h.playPhrase(0);
+  assert.equal(lull.element, 'breeze');
+  assert.equal(h.game.banner.title, 'Lady Lull shifts to Breeze');
+});

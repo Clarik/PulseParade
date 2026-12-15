@@ -54,6 +54,8 @@ button.primary:hover { background: #f39652; }
 #menu .skills button { min-width: 10em; text-align: left; }
 #menu .side { display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: right; }
 #menu .target { opacity: 0.85; font-size: 0.9em; }
+#menu em.strong { color: #ffb347; font-style: normal; font-weight: bold; }
+#menu em.weak { color: #b0a8c4; font-style: normal; }
 
 /* Full-screen panels: title, pause, results, calibration. */
 #screen {
@@ -94,7 +96,7 @@ button.primary:hover { background: #f39652; }
 }
 #hints h3 { margin: 0; font-size: 1em; color: #ffb347; }
 #hints ul { display: contents; list-style: none; }
-#hints li { margin: 0; white-space: nowrap; }
+#hints li { margin: 0; max-width: 100%; }
 
 #pads { display: flex; gap: 10px; margin-top: 8px; }
 .pad {
@@ -120,5 +122,11 @@ button.primary:hover { background: #f39652; }
 .hero-card i { opacity: 0.7; }
 .hero-card .blurb { margin: 2px 0; }
 .hero-card .sk { opacity: 0.85; font-size: 0.92em; }
+.hero-card .elem { align-self: flex-start; padding: 0 8px; border-radius: 9px; background: var(--e); color: #1b1426; font-weight: bold; font-size: 0.9em; }
+.cycle { font-size: 0.9em; opacity: 0.9; margin: 0 0 6px; }
 .hero-card .num { position: absolute; top: 6px; right: 10px; opacity: 0.5; }
 .hero-card.on { background: #4a3c6c; border-color: #ffe066; border-left-color: var(--c); box-shadow: 0 0 0 2px #ffe06688; }
+
+.el-boom { color: #ff7a45; font-weight: bold; }
+.el-twang { color: #c58cff; font-weight: bold; }
+.el-breeze { color: #5fd4c0; font-weight: bold; }

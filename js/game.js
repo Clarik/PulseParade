@@ -140,6 +140,7 @@
       var a = h.skills.attack, sp = h.skills.special;
       return '<button class="hero-card' + (on ? ' on' : '') + '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
         '<span class="num">' + (i + 1) + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
+        '<span class="elem" style="--e:' + C.ELEMENTS[h.element].color + '">' + C.ELEMENTS[h.element].name + '</span>' +
         '<span class="blurb">' + h.blurb + '</span>' +
         '<span class="sk">Q ' + a.name + ': ' + skillTargetText(a) + '</span>' +
         '<span class="sk">E ' + sp.name + ' (' + sp.cost + '): ' + skillText(sp) + '</span></button>';
@@ -148,6 +149,7 @@
     showScreen(
       '<h2>Pick your band</h2>' +
       '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-6). Picked: ' + game.pick.length + ' / ' + C.PARTY_SIZE + '</p>' +
+      '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
       '<div class="buttons"><button class="primary" data-action="start"' + (ready ? '' : ' disabled') + '>March!</button>' +
       '<button data-action="title">Back</button></div>'
@@ -351,6 +353,18 @@
     return skillTargetText(skill);
   }
 
+  function cycleHtml() {
+    return C.ELEMENT_ORDER.map(function (k) {
+      var el = C.ELEMENTS[k], beat = C.ELEMENTS[el.beats];
+      return '<span style="color:' + el.color + '">' + el.name + '</span> beats <span style="color:' + beat.color + '">' + beat.name + '</span>';
+    }).join(' &middot; ') + ' (x' + C.ADVANTAGE + ' damage; x' + C.DISADVANTAGE + ' the other way)';
+  }
+
+  function edgeWord(att, def) {
+    var e = C.elementEdge(att, def);
+    return e === 'strong' ? ' <em class="strong">Strong!</em>' : e === 'weak' ? ' <em class="weak">Weak</em>' : '';
+  }
+
   function renderMenu() {
     var s = game.state;
     var heroDef = C.HEROES[game.heroId];
@@ -371,7 +385,8 @@
     menuEl.innerHTML =
       '<div class="heroes">' + heroes + '</div>' +
       '<div class="skills">' + skills + '</div>' +
-      '<div class="side"><span class="target">Target: <b>' + (target ? target.name : '-') + '</b><br>&larr; &rarr; or click</span>' +
+      '<div class="side"><span class="target">Target: <b>' + (target ? target.name : '-') + '</b>' +
+      (target ? edgeWord(heroDef.element, target.element) : '') + '<br>&larr; &rarr; or click</span>' +
       '<button data-action="endturn">X &middot; End turn</button></div>';
     menuEl.classList.remove('hidden');
   }
@@ -491,7 +506,10 @@
       if (!pos) return;
       if (e.type === 'damage') {
         anim(e.id).flash = nowMs;
-        floater(pos.x, pos.y - 60, e.amount ? '-' + e.amount : 'miss', e.amount ? '#ffffff' : '#ff6b6b');
+        if (!e.amount) floater(pos.x, pos.y - 60, 'miss', '#ff6b6b');
+        else if (e.edge === 'strong') floater(pos.x, pos.y - 60, '-' + e.amount + ' Strong!', '#ffb347');
+        else if (e.edge === 'weak') floater(pos.x, pos.y - 60, '-' + e.amount + ' Weak', '#b0a8c4');
+        else floater(pos.x, pos.y - 60, '-' + e.amount, '#ffffff');
       } else if (e.type === 'heal') {
         if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081');
       } else if (e.type === 'shield') {
@@ -501,7 +519,11 @@
       } else if (e.type === 'stun') {
         floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
       } else if (e.type === 'block') {
-        if (e.amount) { anim(e.id).flash = nowMs; floater(pos.x, pos.y - 60, '-' + e.amount, '#ff8f8f'); }
+        if (e.amount) {
+          anim(e.id).flash = nowMs;
+          var tail = e.edge === 'strong' ? ' Strong!' : e.edge === 'weak' ? ' Weak' : '';
+          floater(pos.x, pos.y - 60, '-' + e.amount + tail, '#ff8f8f');
+        }
         else floater(pos.x, pos.y - 60, e.soaked ? 'SHIELD' : 'BLOCK', '#ffe066');
       } else if (e.type === 'ko') {
         anim(e.id).ko = nowMs;
@@ -517,8 +539,14 @@
     if (C.partyDown(s)) { later(600, showDefeat); return; }
     if (C.waveCleared(s)) { later(600, C.isLastWave(s) ? showVictory : showWaveClear); return; }
     if (kind === 'enemy') {
+      var shifted = C.settleShifts(s);
       C.startPlayerTurn(s);
-      later(300, function () { showBanner('Your turn', 'Pick a hero and a move'); enterChoose(); });
+      later(300, function () {
+        if (shifted.length) {
+          showBanner(shifted[0].name + ' shifts to ' + C.ELEMENTS[shifted[0].element].name, 'Your turn: hit her with what beats it');
+        } else showBanner('Your turn', 'Pick a hero and a move');
+        enterChoose();
+      });
     } else if (C.readyHeroes(s).length) {
       later(250, enterChoose);
     } else {
@@ -661,6 +689,36 @@
     }
   }
 
+  // Element badge: a colored disc with its own mark.
+  // Boom: a burst. Twang: three strings. Breeze: a wave.
+  function drawElement(el, x, y, r) {
+    var d = C.ELEMENTS[el];
+    if (!d) return;
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = '#1b1426';
+    g.beginPath(); g.arc(0, 0, r + 2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = d.color;
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#1b1426'; g.lineWidth = 2;
+    g.beginPath();
+    if (el === 'boom') {
+      for (var k = 0; k < 4; k++) {
+        var a = k * Math.PI / 4;
+        g.moveTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
+        g.lineTo(-Math.cos(a) * r * 0.6, -Math.sin(a) * r * 0.6);
+      }
+    } else if (el === 'twang') {
+      [-0.4, 0, 0.4].forEach(function (f) { g.moveTo(f * r, -r * 0.6); g.lineTo(f * r, r * 0.6); });
+    } else {
+      g.moveTo(-r * 0.6, 0);
+      g.quadraticCurveTo(-r * 0.3, -r * 0.5, 0, 0);
+      g.quadraticCurveTo(r * 0.3, r * 0.5, r * 0.6, 0);
+    }
+    g.stroke();
+    g.restore();
+  }
+
   function drawHpBar(x, y, hp, max, color) {
     var w = 80, h = 8;
     g.fillStyle = '#00000088';
@@ -742,6 +800,7 @@
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
     g.fillText(d.name, p.x, p.y + 60);
+    drawElement(d.element, p.x - 44, p.y + 55, 7);
     drawHpBar(p.x, p.y + 68, h.hp, h.maxHp, '#7ee081');
   }
 
@@ -882,6 +941,7 @@
       g.textAlign = 'center';
       g.fillStyle = '#f3eefc';
       g.fillText(e.name, p.x, p.y + 60);
+      drawElement(e.element, p.x - 58, p.y + 55, 7);
       drawHpBar(p.x, p.y + 68, e.hp, e.maxHp, '#ff6b6b');
     }
   }
