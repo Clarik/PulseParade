@@ -1,0 +1,81 @@
+'use strict';
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var R = require('../js/rhythm.js');
+
+test('grade: windows map to Perfect / Great / Good', function () {
+  assert.equal(R.grade(0), 'perfect');
+  assert.equal(R.grade(0.045), 'perfect');
+  assert.equal(R.grade(-0.045), 'perfect');
+  assert.equal(R.grade(0.046), 'great');
+  assert.equal(R.grade(-0.09), 'great');
+  assert.equal(R.grade(0.1), 'good');
+  assert.equal(R.grade(-0.14), 'good');
+});
+
+test('grade: outside the Good window is null', function () {
+  assert.equal(R.grade(0.141), null);
+  assert.equal(R.grade(-0.5), null);
+});
+
+test('scheduleNotes converts beats to seconds and copies fields', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L' }, { beat: 1.5, lane: 'R', x: 7 }], 10, 120);
+  assert.equal(notes[0].time, 10);
+  assert.equal(notes[1].time, 10.75);
+  assert.equal(notes[1].x, 7);
+  assert.equal(notes[1].judged, false);
+});
+
+test('nextBeatAfter lands on the beat grid with enough lead', function () {
+  // 120 bpm = 0.5 s per beat, grid starts at 1.0
+  assert.equal(R.nextBeatAfter(2.1, 1.0, 120, 0), 2.5);
+  assert.equal(R.nextBeatAfter(2.5, 1.0, 120, 0), 2.5);
+  assert.equal(R.nextBeatAfter(2.1, 1.0, 120, 1.0), 3.5);
+  // bar boundaries (4 beats = 2 s): 1, 3, 5 ...
+  assert.equal(R.nextBeatAfter(3.2, 1.0, 120, 0, 4), 5);
+});
+
+test('judgePress picks the closest unjudged note in the right lane', function () {
+  var notes = R.scheduleNotes([
+    { beat: 0, lane: 'L' }, { beat: 0, lane: 'R' }, { beat: 0.25, lane: 'L' }
+  ], 0, 120); // L at 0 and 0.125
+  var r = R.judgePress(notes, 'L', 0.1);
+  assert.equal(r, notes[2]);
+  assert.equal(r.grade, 'perfect');
+  var r2 = R.judgePress(notes, 'L', 0.1);
+  assert.equal(r2, notes[0]);
+  assert.equal(r2.grade, 'good');
+  assert.equal(R.judgePress(notes, 'L', 0.1), null);
+  assert.equal(notes[1].judged, false);
+});
+
+test('judgePress ignores presses far from any note', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L' }], 5, 120);
+  assert.equal(R.judgePress(notes, 'L', 5.3), null);
+  assert.equal(notes[0].judged, false);
+});
+
+test('expireNotes marks late notes as misses only once', function () {
+  var notes = R.scheduleNotes([{ beat: 0, lane: 'L' }, { beat: 2, lane: 'L' }], 0, 120);
+  assert.deepEqual(R.expireNotes(notes, 0.1), []);
+  var m = R.expireNotes(notes, 0.2);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].grade, 'miss');
+  assert.equal(R.expireNotes(notes, 0.3).length, 0);
+  assert.equal(R.allJudged(notes), false);
+  R.expireNotes(notes, 2);
+  assert.equal(R.allJudged(notes), true);
+});
+
+test('calibrationOffset returns the median lateness', function () {
+  var clicks = [1, 1.5, 2, 2.5, 3];
+  var taps = [1.04, 1.56, 2.03, 2.55, 3.2];
+  assert.ok(Math.abs(R.calibrationOffset(taps, clicks) - 0.05) < 1e-9);
+});
+
+test('calibrationOffset ignores stray taps and handles no data', function () {
+  assert.equal(R.calibrationOffset([], [1, 2]), null);
+  assert.equal(R.calibrationOffset([1.4], [1, 2]), null);
+  var off = R.calibrationOffset([0.98, 2.02], [1, 2]);
+  assert.ok(Math.abs(off) < 1e-9);
+});
