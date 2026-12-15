@@ -1,0 +1,266 @@
+/*
+ * Generated music and sound effects with the Web Audio API.
+ * No audio files: every drum, bass line and melody is synthesized.
+ *
+ * Timing: the music is scheduled ahead on the AudioContext clock (a short
+ * lookahead loop), so beats land exactly on time even if the page stutters.
+ * The game reads the same clock through audibleTime() / eventTime(), which
+ * account for the speaker delay of the device.
+ */
+(function (root) {
+  'use strict';
+
+  var LOOKAHEAD = 0.15;   // seconds of audio scheduled in advance
+  var TICK_MS = 25;       // how often the scheduler wakes up
+
+  // Chord progressions as semitone offsets from the key root (MIDI note).
+  var SONGS = [
+    { root: 57, chords: [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]] },  // A: I vi IV V
+    { root: 55, chords: [[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]] },   // G: I IV vi V
+    { root: 53, chords: [[-3, 0, 4], [-7, -3, 0], [0, 4, 7], [-5, -1, 2]] },  // F: vi IV I V
+    { root: 52, chords: [[0, 3, 7], [-4, 0, 3], [-9, -5, -2], [-2, 2, 5]] },  // E minor
+    { root: 50, chords: [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -1, 2]] }   // D minor (boss)
+  ];
+
+  function midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  function Music() {
+    this.ctx = null;
+    this.master = null;
+    this.musicBus = null;
+    this.sfxBus = null;
+    this.noise = null;
+    this.timer = null;
+    this.playing = false;
+    this.bpm = 100;
+    this.origin = 0;
+    this.step = 0;
+    this.song = SONGS[0];
+    this.volume = 0.8;
+  }
+
+  // Must be called from a click or key press (browsers block audio before that).
+  Music.prototype.init = function () {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    var AC = root.AudioContext || root.webkitAudioContext;
+    this.ctx = new AC({ latencyHint: 'interactive' });
+    var ctx = this.ctx;
+    var comp = ctx.createDynamicsCompressor();
+    comp.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(comp);
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = 0.55;
+    this.musicBus.connect(this.master);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.9;
+    this.sfxBus.connect(this.master);
+    // One second of white noise, reused by drums.
+    var len = ctx.sampleRate;
+    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = this.noise.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  };
+
+  Music.prototype.setVolume = function (v) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = v;
+  };
+
+  // ---- Clock --------------------------------------------------------------
+
+  // Time on the AudioContext clock that the listener is hearing right now.
+  Music.prototype.audibleTime = function () {
+    return this.perfToContext(performance.now());
+  };
+
+  // Convert a performance.now()-style timestamp (like event.timeStamp)
+  // to the AudioContext time that was audible at that moment.
+  Music.prototype.perfToContext = function (perfMs) {
+    var ctx = this.ctx;
+    if (!ctx) return 0;
+    var latency = ctx.outputLatency || ctx.baseLatency || 0;
+    // While paused the clock stands still.
+    if (ctx.state !== 'running') return ctx.currentTime - latency;
+    if (ctx.getOutputTimestamp) {
+      var ts = ctx.getOutputTimestamp();
+      if (ts && ts.performanceTime > 0) {
+        return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+      }
+    }
+    return ctx.currentTime - latency - (performance.now() - perfMs) / 1000;
+  };
+
+  Music.prototype.secondsPerBeat = function () { return 60 / this.bpm; };
+
+  // ---- Song playback --------------------------------------------------------
+
+  Music.prototype.start = function (bpm, songIndex) {
+    this.stop();
+    this.bpm = bpm;
+    this.song = SONGS[songIndex % SONGS.length];
+    this.origin = this.ctx.currentTime + 0.12;
+    this.step = 0;
+    this.playing = true;
+    var self = this;
+    this.timer = setInterval(function () { self.schedule(); }, TICK_MS);
+    this.schedule();
+  };
+
+  Music.prototype.stop = function () {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.playing = false;
+  };
+
+  Music.prototype.stepTime = function (step) {
+    return this.origin + step * this.secondsPerBeat() / 4;
+  };
+
+  Music.prototype.schedule = function () {
+    if (!this.playing || this.ctx.state !== 'running') return;
+    var until = this.ctx.currentTime + LOOKAHEAD;
+    while (this.stepTime(this.step) < until) {
+      this.playStep(this.step, this.stepTime(this.step));
+      this.step++;
+    }
+  };
+
+  // One 16th-note step of the groove.
+  Music.prototype.playStep = function (step, t) {
+    var s = step % 16;
+    var bar = Math.floor(step / 16);
+    var chord = this.song.chords[bar % this.song.chords.length];
+    var root = this.song.root;
+
+    if (s === 0 || s === 8 || (s === 10 && bar % 2 === 1)) this.kick(t, 0.9);
+    if (s === 4 || s === 12) this.snare(t, 0.5);
+    if (s % 2 === 0) this.hat(t, s % 4 === 2 ? 0.16 : 0.08);
+    if (s % 4 === 0 || s === 14) this.bass(midiToHz(root - 24 + chord[0]), t, this.secondsPerBeat() * 0.45);
+    // Bell-like arpeggio, sparse so the beat stays clear.
+    var arp = [0, 1, 2, 1, 0, 2, 1, 2];
+    if (s % 2 === 0) {
+      var n = chord[arp[(s / 2) % arp.length]];
+      this.pluck(midiToHz(root + 12 + n), t, 0.06);
+    }
+    if (s === 0) this.pad(chord.map(function (c) { return midiToHz(root + c); }), t, this.secondsPerBeat() * 3.8);
+  };
+
+  // ---- Instruments ------------------------------------------------------------
+
+  Music.prototype.env = function (bus, t, peak, decay) {
+    var g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    g.connect(bus);
+    return g;
+  };
+
+  Music.prototype.kick = function (t, vol, bus) {
+    var o = this.ctx.createOscillator();
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    o.connect(this.env(bus || this.musicBus, t, vol, 0.32));
+    o.start(t); o.stop(t + 0.35);
+  };
+
+  Music.prototype.noiseHit = function (t, vol, decay, type, freq, bus) {
+    var src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    var f = this.ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq;
+    src.connect(f);
+    f.connect(this.env(bus || this.musicBus, t, vol, decay));
+    src.start(t, Math.random() * 0.5); src.stop(t + decay + 0.02);
+  };
+
+  Music.prototype.snare = function (t, vol, bus) {
+    this.noiseHit(t, vol, 0.16, 'highpass', 1400, bus);
+    this.tone(190, t, vol * 0.5, 0.08, 'triangle', bus);
+  };
+
+  Music.prototype.hat = function (t, vol) {
+    this.noiseHit(t, vol, 0.04, 'highpass', 7000);
+  };
+
+  Music.prototype.tone = function (hz, t, vol, decay, type, bus) {
+    var o = this.ctx.createOscillator();
+    o.type = type || 'sine';
+    o.frequency.value = hz;
+    o.connect(this.env(bus || this.musicBus, t, vol, decay));
+    o.start(t); o.stop(t + decay + 0.02);
+  };
+
+  Music.prototype.bass = function (hz, t, len) {
+    var o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = hz;
+    var f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 420;
+    o.connect(f);
+    f.connect(this.env(this.musicBus, t, 0.32, len));
+    o.start(t); o.stop(t + len + 0.02);
+  };
+
+  Music.prototype.pluck = function (hz, t, vol) {
+    this.tone(hz, t, vol, 0.25, 'triangle');
+  };
+
+  Music.prototype.pad = function (freqs, t, len) {
+    var self = this;
+    freqs.forEach(function (hz) {
+      var o = self.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = hz;
+      var g = self.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.035, t + 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g); g.connect(self.musicBus);
+      o.start(t); o.stop(t + len + 0.05);
+    });
+  };
+
+  // ---- Sound effects (played on the sfx bus) ----------------------------------
+
+  // Count-in tick before a phrase, scheduled at time t.
+  Music.prototype.tick = function (t, accent) {
+    this.tone(accent ? 1760 : 1320, t, 0.25, 0.05, 'square', this.sfxBus);
+  };
+
+  // Drum sound for a lane press, right now.
+  Music.prototype.laneHit = function (lane) {
+    if (!this.ctx) return;
+    var t = this.ctx.currentTime;
+    if (lane === 'L') this.kick(t, 0.7, this.sfxBus);
+    else this.snare(t, 0.45, this.sfxBus);
+  };
+
+  // Short chime that rates a note.
+  Music.prototype.gradeSound = function (grade, kind) {
+    if (!this.ctx) return;
+    var t = this.ctx.currentTime + 0.01;
+    var base = kind === 'block' ? 660 : 880;
+    if (grade === 'perfect') {
+      this.tone(base * 1.5, t, 0.18, 0.25, 'sine', this.sfxBus);
+      this.tone(base * 2, t + 0.04, 0.12, 0.25, 'sine', this.sfxBus);
+    } else if (grade === 'great') {
+      this.tone(base * 1.25, t, 0.14, 0.18, 'sine', this.sfxBus);
+    } else if (grade === 'good') {
+      this.tone(base, t, 0.1, 0.12, 'triangle', this.sfxBus);
+    } else {
+      this.noiseHit(t, 0.35, 0.18, 'lowpass', 500, this.sfxBus);
+    }
+  };
+
+  Music.prototype.suspend = function () { if (this.ctx) return this.ctx.suspend(); };
+  Music.prototype.resume = function () { if (this.ctx) return this.ctx.resume(); };
+
+  root.Music = Music;
+  root.SONG_COUNT = SONGS.length;
+})(this);
