@@ -30,6 +30,10 @@ function useful(s, h, key) {
     return C.readyHeroes(s).length === 1 && C.livingHeroes(s).length > 1;
   }
   if (sk.kind === 'shield') return key !== 'skill1';
+  if (sk.kind === 'taunt') {
+    // Stand in front when a bandmate is hurt and the wall can take it.
+    return h.hp > h.maxHp * 0.5 && hurt(s, 0.6).some(function (x) { return x.id !== h.id; });
+  }
   return true;
 }
 

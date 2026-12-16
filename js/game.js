@@ -482,6 +482,7 @@
     if (skill.kind === 'shield') return skill.reflect ? 'shields that hit back' : 'shields the band';
     if (skill.kind === 'buff') return 'next attack of a bandmate +20-50%';
     if (skill.kind === 'encore') return 'the rest of the band plays again';
+    if (skill.kind === 'taunt') return 'every enemy attacks it, for ' + Math.round(skill.guard * 100) + '% less';
     var t = skill.target === 'all' ? 'hits all enemies' : 'hits one enemy';
     if (skill.pattern.some(function (p) { return p.hold; })) t += ', hold notes';
     return t;
@@ -824,7 +825,8 @@
       else if (e.type === 'sparks') floater(pos.x, pos.y - 120, e.amount ? '+' + e.amount + ' Spark' + (e.amount > 1 ? 's' : '') : 'no Spark', e.amount ? SPARK_COLOR : '#b0a8c4');
       else if (e.type === 'buff') floater(pos.x, pos.y - 120, 'Next hit +' + e.amount + '%', '#ffb347');
       else if (e.type === 'encore') { anim(e.id).bump = nowMs; floater(pos.x, pos.y - 120, 'PLAY AGAIN!', '#7ee081'); }
-      else if (e.type === 'fizzle') floater(pos.x, pos.y - 120, 'Da Capo missed', '#b0a8c4');
+      else if (e.type === 'fizzle') floater(pos.x, pos.y - 120, (e.skill || 'Da Capo') + ' missed', '#b0a8c4');
+      else if (e.type === 'taunt') floater(pos.x, pos.y - 120, 'Come at me! -' + e.amount + '% damage', '#c9bde6');
     });
   }
 
@@ -1069,6 +1071,14 @@
       g.font = 'bold 12px Trebuchet MS, sans-serif';
       g.textAlign = 'left';
       g.fillText('+' + Math.round(h.buff * 100) + '%', bx + 10, by + 4);
+    }
+
+    if (h.taunt > 0 && !down) {
+      // Stone wall: a grey ring the enemies can't look away from.
+      g.strokeStyle = '#c9bde6'; g.lineWidth = 4;
+      if (g.setLineDash) g.setLineDash([10, 6]);
+      g.beginPath(); g.ellipse(x, y - 18, 54, 70, 0, 0, Math.PI * 2); g.stroke();
+      if (g.setLineDash) g.setLineDash([]);
     }
 
     if (h.regen && !down) {

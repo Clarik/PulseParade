@@ -78,9 +78,9 @@
     });
   }
 
-  // Skill shorthand. kind: hit | heal | shield | buff | encore.
+  // Skill shorthand. kind: hit | heal | shield | buff | encore | taunt.
   // target: one (an enemy), all (every enemy, or the whole band for heal and
-  // shield), ally (one bandmate you pick).
+  // shield), ally (one bandmate you pick), self.
   // Extras: ramp (each hit in a row adds this much power), stun ('one' or
   // 'all', if every note is Great or better), revive (stands downed heroes
   // back up), reflect (shields hit back), gain (Sparks earned), weaken
@@ -89,7 +89,9 @@
   // this many turns), poison (each enemy hit loses about this much HP at
   // the start of each of its next 3 turns), overload (spends every Spark
   // left after the cost; each adds this much power), burst (each note of
-  // the band's current combo adds this much power, up to 30 notes).
+  // the band's current combo adds this much power, up to 30 notes), guard
+  // (a taunt: every enemy attack aims at this hero until the band's next
+  // turn, and it takes this much less, if half the notes land).
   function S(name, kind, target, power, cost, pattern, extra) {
     var sk = { name: name, kind: kind, target: target, power: power, cost: cost, gain: cost <= 1 ? 2 : 0, pattern: P(pattern) };
     for (var k in extra || {}) sk[k] = extra[k];
@@ -209,7 +211,17 @@
       ult: S('Shatter', 'hit', 'one', 12, 4, '0L 1R 2L 3R:1', { burst: 0.05 })
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth', 'slug', 'wisp'];
+  HEROES.golem = {
+    name: 'Mute Golem', role: 'Wall', maxHp: 150, color: '#8a8378', element: 'boom', creature: true,
+    blurb: 'Slow, heavy blows; the ult draws every enemy attack to itself.',
+    skills: {
+      basic: S('Slam', 'hit', 'one', 20, 0, '0L:2 3R'),
+      skill1: S('Pebble Toss', 'hit', 'one', 8, 1, '0L 1R 2L 3R'),
+      skill2: S('Quake Step', 'hit', 'all', 7, 2, '0L:1 1.5R 2L:1 3.5R'),
+      ult: S('Stone Wall', 'taunt', 'self', 0, 4, '0L:1 1.5R 2L:1 3.5R 4L', { guard: 0.5 })
+    }
+  };
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth', 'slug', 'wisp', 'golem'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
   var ENCORE_NEEDS = 0.5; // Da Capo works if at least half its notes land
@@ -236,7 +248,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1350, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1300, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -353,7 +365,7 @@
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null, taunt: 0 };
   }
 
   function makeEnemy(type, index) {
@@ -421,7 +433,7 @@
     var events = [];
     settleShifts(state);
     state.heroes.forEach(function (h) {
-      h.acted = false; h.shield = 0; h.reflect = false;
+      h.acted = false; h.shield = 0; h.reflect = false; h.taunt = 0;
       if (!h.regen) return;
       if (alive(h)) {
         var amt = Math.min(h.maxHp - h.hp, h.regen.amount);
@@ -569,6 +581,15 @@
       }
     }
 
+    if (first.kind === 'taunt' && actor) {
+      if (landedShare(grades) >= 0.5 - 1e-9) {
+        actor.taunt = skill.guard;
+        events.push({ type: 'taunt', side: 'hero', id: actor.id, amount: Math.round(skill.guard * 100) });
+      } else {
+        events.push({ type: 'fizzle', side: 'hero', id: actor.id, skill: skill.name });
+      }
+    }
+
     if (skill && skill.weaken) {
       if (landedShare(grades) >= 0.5 - 1e-9) {
         livingEnemies(state).forEach(function (e) {
@@ -651,6 +672,8 @@
       e.weak = 0; // the rattle wears off once it has attacked
       var heroes = livingHeroes(state);
       var target = heroes[Math.floor(state.rng() * heroes.length)];
+      var wall = heroes.filter(function (h) { return h.taunt > 0; })[0];
+      if (wall) target = wall;
       var mirror = state.rng() < 0.5;
       var end = 0;
       attack.pattern.forEach(function (p, i) {
@@ -700,6 +723,7 @@
 
   function knockOut(hero, events) {
     hero.buff = 0;
+    hero.taunt = 0;
     hero.regen = null;
     hero.shield = 0;
     hero.reflect = false;
@@ -791,7 +815,7 @@
       }
       var attEl = attacker.element, heroDefEl = HEROES[hero.id].element;
       // Pressing a decoy hurts as much as missing a real hit.
-      var raw = blockedDamage(note.raw * elementMult(attEl, heroDefEl), note.decoy ? 'miss' : grade);
+      var raw = blockedDamage(note.raw * elementMult(attEl, heroDefEl) * (1 - (hero.taunt || 0)), note.decoy ? 'miss' : grade);
       var soaked = Math.min(hero.shield, raw);
       hero.shield -= soaked;
       var taken = Math.min(hero.hp, raw - soaked);

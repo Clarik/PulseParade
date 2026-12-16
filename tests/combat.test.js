@@ -403,6 +403,29 @@ test('Tremble Wisp: Shatter grows 5% per note of combo, up to 30', function () {
   assert.equal(C.beginHeroAction(s, 'wisp', 'ult', s.enemies[0].uid)[0].power, 12);
 });
 
+test('Stone Wall: every enemy attack aims at the golem, for half damage, until the next turn', function () {
+  var s = C.newGame(4, ['golem', 'kettle', 'chime'], ['slug', 'slug', 'slug']);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'golem', 'ult', null);
+  notes.forEach(function (n) { n.grade = 'great'; C.applyNote(s, n, 'great'); });
+  var ev = C.finishHeroAction(s, notes);
+  assert.deepEqual(ev[0], { type: 'taunt', side: 'hero', id: 'golem', amount: 50 });
+  var golem = C.findHero(s, 'golem');
+  var hits = C.buildEnemyPhrase(s);
+  hits.forEach(function (n) { assert.equal(n.heroId, 'golem'); });
+  var hp = golem.hp;
+  C.applyNote(s, hits[0], 'miss');
+  assert.equal(golem.hp, hp - Math.round(18 * 0.5)); // slug vs golem: both Boom
+  C.startPlayerTurn(s);
+  assert.equal(golem.taunt, 0);
+  // Under half the notes landed: no wall.
+  s.sparks = 4;
+  notes = C.beginHeroAction(s, 'golem', 'ult', null);
+  notes.forEach(function (n, i) { n.grade = i < 2 ? 'good' : 'miss'; });
+  assert.equal(C.finishHeroAction(s, notes)[0].type, 'fizzle');
+  assert.equal(golem.taunt, 0);
+});
+
 test('Mirror Shake shields hit back at the attacker', function () {
   var s = C.newGame(1, ['tamba', 'reed', 'chime']);
   s.sparks = 4;
