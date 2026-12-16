@@ -46,6 +46,8 @@ function chooseSkill(s, h) {
     // A Spark builder charges up until the pool is nearly full.
     var builds = sk.gain > 2 && s.sparks < C.SPARK_MAX - 1;
     if (key === 'skill1' && sk.kind === 'hit' && !dusty && !builds) continue;
+    // A combo burst waits for a long combo.
+    if (key === 'ult' && sk.burst && s.combo < 15) continue;
     // Overload waits for a full pool.
     if (key === 'ult' && sk.overload && s.sparks < C.SPARK_MAX) continue;
     return key;

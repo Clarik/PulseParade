@@ -388,6 +388,21 @@ test('Static Slug: Static Build earns up to 3 Sparks, Overload pours in every Sp
   assert.equal(C.beginHeroAction(s, 'slug', 'ult', s.enemies[0].uid)[0].power, 9);
 });
 
+test('Tremble Wisp: Shatter grows 5% per note of combo, up to 30', function () {
+  var s = C.newGame(1, ['wisp', 'kettle', 'chime']);
+  s.sparks = 6;
+  s.combo = 10;
+  assert.equal(C.beginHeroAction(s, 'wisp', 'ult', s.enemies[0].uid)[0].power, 18); // 12 * 1.5
+  s.heroes[0].acted = false;
+  s.sparks = 4;
+  s.combo = 80;
+  assert.equal(C.beginHeroAction(s, 'wisp', 'ult', s.enemies[0].uid)[0].power, 30); // 12 * 2.5
+  s.heroes[0].acted = false;
+  s.sparks = 4;
+  s.combo = 0;
+  assert.equal(C.beginHeroAction(s, 'wisp', 'ult', s.enemies[0].uid)[0].power, 12);
+});
+
 test('Mirror Shake shields hit back at the attacker', function () {
   var s = C.newGame(1, ['tamba', 'reed', 'chime']);
   s.sparks = 4;

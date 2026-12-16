@@ -493,6 +493,7 @@
     if (skill.stun === 'all') return 'hits all; all Great or better stuns them';
     if (skill.stun) return 'all Great or better stuns';
     if (skill.overload) return 'one enemy; every Spark left adds +' + Math.round(skill.overload * 100) + '%';
+    if (skill.burst) return 'one enemy; +' + Math.round(skill.burst * 100) + '% per note of combo (up to 30)';
     if (skill.poison) return (skill.target === 'all' ? 'hits all' : 'hits one') + '; dust hurts for 3 turns';
     if (skill.weaken) return 'hits all; their next attack -' + Math.round(skill.weaken * 100) + '%';
     if (skill.gale) return 'hits all; every enemy is weak to it';

@@ -88,7 +88,8 @@
   // (every enemy counts as weak to it), regen (heals again at the start of
   // this many turns), poison (each enemy hit loses about this much HP at
   // the start of each of its next 3 turns), overload (spends every Spark
-  // left after the cost; each adds this much power).
+  // left after the cost; each adds this much power), burst (each note of
+  // the band's current combo adds this much power, up to 30 notes).
   function S(name, kind, target, power, cost, pattern, extra) {
     var sk = { name: name, kind: kind, target: target, power: power, cost: cost, gain: cost <= 1 ? 2 : 0, pattern: P(pattern) };
     for (var k in extra || {}) sk[k] = extra[k];
@@ -198,11 +199,22 @@
       ult: S('Overload', 'hit', 'one', 9, 4, '0.5L 1R 1.5L 2R 2.5L 3R 3.5L', { overload: 0.5 })
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth', 'slug'];
+  HEROES.wisp = {
+    name: 'Tremble Wisp', role: 'Flurry', maxHp: 100, color: '#8fd3e0', element: 'twang', creature: true,
+    blurb: 'Fast triplets that build combo; the ult cashes the combo in.',
+    skills: {
+      basic: S('Shiver', 'hit', 'one', 5, 0, '0L 1/3L 2/3R 1R 4/3R 5/3L 2L 7/3L 8/3R'),
+      skill1: S('Cold Flicker', 'hit', 'all', 3, 1, '0L 1/3R 2/3L 1R 4/3L 5/3R'),
+      skill2: S('Rattle Run', 'hit', 'one', 6, 2, '0L 1/3L 2/3L 1R 4/3R 5/3R 2L 7/3R 8/3L 3R'),
+      ult: S('Shatter', 'hit', 'one', 12, 4, '0L 1R 2L 3R:1', { burst: 0.05 })
+    }
+  };
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth', 'slug', 'wisp'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
   var ENCORE_NEEDS = 0.5; // Da Capo works if at least half its notes land
   var POISON_TURNS = 3;
+  var BURST_CAP = 30; // combo notes a burst can cash in
 
   // Each enemy attacks with its own rhythm. `attack.tag` is the tell shown
   // before the notes arrive. Lanes may be mirrored at random.
@@ -498,6 +510,7 @@
       state.sparks = 0;
       power = Math.round(power * (1 + skill.overload * overloaded));
     }
+    if (skill.burst) power = Math.round(power * (1 + skill.burst * Math.min(state.combo, BURST_CAP)));
     state.streak = 0;
     findHero(state, heroId).acted = true;
     return skill.pattern.map(function (p) {
