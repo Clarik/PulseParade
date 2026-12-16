@@ -83,7 +83,10 @@
   // shield), ally (one bandmate you pick).
   // Extras: ramp (each hit in a row adds this much power), stun ('one' or
   // 'all', if every note is Great or better), revive (stands downed heroes
-  // back up), reflect (shields hit back), gain (Sparks earned).
+  // back up), reflect (shields hit back), gain (Sparks earned), weaken
+  // (enemies hit this much softer next attack, if half the notes land), gale
+  // (every enemy counts as weak to it), regen (heals again at the start of
+  // this many turns).
   function S(name, kind, target, power, cost, pattern, extra) {
     var sk = { name: name, kind: kind, target: target, power: power, cost: cost, gain: cost <= 1 ? 2 : 0, pattern: P(pattern) };
     for (var k in extra || {}) sk[k] = extra[k];
@@ -93,32 +96,32 @@
   var HEROES = {
     kettle: {
       name: 'Kettle', role: 'Drummer', maxHp: 120, color: '#e8843c', element: 'boom',
-      blurb: 'Big hits on one enemy.',
+      blurb: 'Big hits on one enemy; the ult rattles every enemy so they hit softer.',
       skills: {
         basic: S('Thump', 'hit', 'one', 10, 0, '0L 1L 2R 3L'),
         skill1: S('Rumble', 'hit', 'all', 4, 1, '0L 0.5R 1L 1.5R 2L 3R'),
         skill2: S('Thunder Roll', 'hit', 'one', 12, 2, '0L 0.5L 1R 1.5R 2L 2.5R 3L 3.5R'),
-        ult: S('Earthshaker', 'hit', 'all', 11, 4, '0L 0.5L 1R 1.5R 2L 2.5R 3L:1')
+        ult: S('Earthshaker', 'hit', 'all', 10, 4, '0L 0.5L 1R 1.5R 2L 2.5R 3L:1', { weaken: 0.4 })
       }
     },
     reed: {
       name: 'Reed', role: 'Piper', maxHp: 95, color: '#4fb39a', element: 'breeze',
-      blurb: 'Hits every enemy at once.',
+      blurb: 'Hits every enemy at once; the ult is a gale every enemy is weak to.',
       skills: {
         basic: S('Gust Trill', 'hit', 'all', 5, 0, '0R 0.5R 1L 2R 2.5R 3L'),
         skill1: S('Piercing Whistle', 'hit', 'one', 13, 1, '0L 1R:1 2.5L'),
         skill2: S('Echo Storm', 'hit', 'all', 8, 2, '0L 0.5R 1L 1.5R 2L 2.5R 3L 3.5L'),
-        ult: S('Hurricane Reel', 'hit', 'all', 11, 4, '0L 1/3L 2/3R 1R 1.5L 2R 2.5L 3R:1')
+        ult: S('Hurricane Reel', 'hit', 'all', 9, 4, '0L 1/3L 2/3R 1R 1.5L 2R 2.5L 3R:1', { gale: true })
       }
     },
     chime: {
       name: 'Chime', role: 'Bell keeper', maxHp: 100, color: '#b57ee0', element: 'twang',
-      blurb: 'Heals the whole band; the ult brings fallen bandmates back.',
+      blurb: 'Heals the whole band; the ult keeps healing for two more turns.',
       skills: {
         basic: S('Ding', 'hit', 'one', 7, 0, '0L 1R 2L 3R'),
         skill1: S('Little Peal', 'heal', 'all', 3, 1, '0L 1R 2L 3R'),
         skill2: S('Soothing Peal', 'heal', 'all', 6, 2, '0L 1L 2R 2.5R 3L'),
-        ult: S('Sanctuary Bells', 'heal', 'all', 7, 4, '0L 0.5R 1L 1.5R 2L:1 3.5R', { revive: true })
+        ult: S('Sanctuary Bells', 'heal', 'all', 7, 4, '0L 0.5R 1L 1.5R 2L:1 3.5R', { regen: 2 })
       }
     },
     brio: {
@@ -162,7 +165,7 @@
       }
     },
     baton: {
-      name: 'Baton', role: 'Conductor', maxHp: 105, color: '#c7c7d6', element: 'boom',
+      name: 'Baton', role: 'Conductor', maxHp: 115, color: '#c7c7d6', element: 'twang',
       blurb: 'Cues a bandmate to hit harder; the ult lets the band play again.',
       skills: {
         basic: S('Baton Tap', 'hit', 'one', 8, 0, '0R 0.5L 1R 2R 3L'),
@@ -197,7 +200,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1500, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1400, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -313,12 +316,12 @@
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0 };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null };
   }
 
   function makeEnemy(type, index) {
     var d = ENEMIES[type];
-    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element };
+    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element, weak: 0 };
   }
 
   function validParty(party) {
@@ -375,10 +378,23 @@
     return { bpm: w.bpm + up, song: w.song === undefined ? state.wave : w.song, enemies: w.enemies };
   }
 
-  // New player turn: everyone may act again; shields from last turn fade.
+  // New player turn: everyone may act again; shields from last turn fade and
+  // healing songs tick. Returns events for the UI (heals from regen).
   function startPlayerTurn(state) {
+    var events = [];
     settleShifts(state);
-    state.heroes.forEach(function (h) { h.acted = false; h.shield = 0; h.reflect = false; });
+    state.heroes.forEach(function (h) {
+      h.acted = false; h.shield = 0; h.reflect = false;
+      if (!h.regen) return;
+      if (alive(h)) {
+        var amt = Math.min(h.maxHp - h.hp, h.regen.amount);
+        h.hp += amt;
+        events.push({ type: 'heal', side: 'hero', id: h.id, amount: amt, regen: true });
+      }
+      h.regen.turns -= 1;
+      if (h.regen.turns <= 0) h.regen = null;
+    });
+    return events;
   }
 
   // Heroes who can still act this turn.
@@ -458,7 +474,7 @@
         beat: p.beat, lane: p.lane, hold: p.hold, kind: skill.kind, actor: heroId, skill: skillKey,
         target: skill.target, targetUid: targetUid, allyId: skill.target === 'ally' ? allyId : null,
         power: skill.power, ramp: skill.ramp || 0, stun: skill.stun || null,
-        revive: !!skill.revive, reflect: !!skill.reflect
+        revive: !!skill.revive, reflect: !!skill.reflect, gale: !!skill.gale
       };
     });
   }
@@ -507,6 +523,26 @@
       }
     }
 
+    if (skill && skill.weaken) {
+      if (landedShare(grades) >= 0.5 - 1e-9) {
+        livingEnemies(state).forEach(function (e) {
+          e.weak = Math.max(e.weak || 0, skill.weaken);
+          events.push({ type: 'weaken', side: 'enemy', id: e.uid, amount: Math.round(skill.weaken * 100) });
+        });
+      }
+    }
+
+    if (skill && skill.regen) {
+      var per = grades.reduce(function (a, g) { return a + HIT_MULT[g]; }, 0) / grades.length;
+      var amount = Math.round(skill.power * per);
+      if (amount > 0) {
+        livingHeroes(state).forEach(function (h) {
+          h.regen = { amount: amount, turns: skill.regen };
+          events.push({ type: 'regen', side: 'hero', id: h.id, amount: amount, turns: skill.regen });
+        });
+      }
+    }
+
     if (first.stun) {
       var clean = grades.every(function (g) { return g === 'perfect' || g === 'great'; });
       if (clean) {
@@ -533,6 +569,8 @@
       e.stunImmune = false;
       var d = ENEMIES[e.type];
       var attack = attackOf(e);
+      var raw = Math.round(d.damage * (1 - (e.weak || 0)));
+      e.weak = 0; // the rattle wears off once it has attacked
       var heroes = livingHeroes(state);
       var target = heroes[Math.floor(state.rng() * heroes.length)];
       var mirror = state.rng() < 0.5;
@@ -541,7 +579,7 @@
         var lane = mirror ? (p.lane === 'L' ? 'R' : 'L') : p.lane;
         notes.push({
           beat: cursor + p.beat, lane: lane, hold: p.hold, decoy: !!p.decoy, kind: 'block',
-          attacker: e.uid, heroId: target ? target.id : null, raw: d.damage,
+          attacker: e.uid, heroId: target ? target.id : null, raw: raw,
           tag: i === 0 ? attack.tag : null
         });
         end = Math.max(end, p.beat + (p.hold || 0));
@@ -584,6 +622,7 @@
 
   function knockOut(hero, events) {
     hero.buff = 0;
+    hero.regen = null;
     hero.shield = 0;
     hero.reflect = false;
     events.push({ type: 'ko', side: 'hero', id: hero.id });
@@ -637,9 +676,10 @@
       var heroEl = HEROES[note.actor] ? HEROES[note.actor].element : null;
       targets.forEach(function (e) {
         var enemyEl = e.element;
-        var mult = elementMult(heroEl, enemyEl) * (1 + buff);
-        damageEnemy(e, noteDamage(power, grade, combo, mult), grade,
-          grade === 'miss' ? null : elementEdge(heroEl, enemyEl), events);
+        var edgeMult = note.gale ? ADVANTAGE : elementMult(heroEl, enemyEl);
+        var edge = note.gale ? 'strong' : elementEdge(heroEl, enemyEl);
+        damageEnemy(e, noteDamage(power, grade, combo, edgeMult * (1 + buff)), grade,
+          grade === 'miss' ? null : edge, events);
       });
     } else if (note.kind === 'heal') {
       var who = note.target === 'ally' ? [findHero(state, note.allyId)].filter(Boolean) : state.heroes;

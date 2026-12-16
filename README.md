@@ -82,18 +82,18 @@ for mouse and touch.
 
 | Hero | Element | Q Basic | W Skill 1 (1) | E Skill 2 (2) | R Ultimate (4) |
 | --- | --- | --- | --- | --- | --- |
-| **Kettle**, drummer | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, big |
-| **Reed**, piper | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, big |
-| **Chime**, bell keeper | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, brings fallen heroes back |
+| **Kettle**, drummer | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, and if half the notes land every enemy's next attack is 40% softer |
+| **Reed**, piper | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, and every enemy takes it as Strong |
+| **Chime**, bell keeper | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, then more healing at the start of your next two turns |
 | **Brio**, fiddler | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +25% power per hit in a row | Grand Cadenza: +35% per hit in a row |
 | **Tamba**, tambourinist | Boom | Jingle: one enemy | Jangle Guard: small shields | Shake Shield: shields soak hits until your next turn | Mirror Shake: shields that hit the attacker back |
 | **Mira**, horn player | Breeze | Blare: one enemy | Fanfare: all enemies | Stagger Blast: all Great or better stuns one enemy | Sonic Boom: all enemies, all Great or better stuns them all |
 | **Aria**, singer | Breeze | Hum: one enemy | Soft Verse: heal one bandmate | Mending Song: big heal on one bandmate | Curtain Call: heal one bandmate, or bring a fallen one back |
-| **Baton**, conductor | Boom | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
+| **Baton**, conductor | Twang | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
 
 A stunned enemy can't be stunned again until it has attacked once. Heals and
-cues can't pick a fallen bandmate; only the revive ultimates (Chime's and
-Aria's) bring one back.
+cues can't pick a fallen bandmate; only Aria's ultimate brings one back.
+Every hero's ultimate does something no other ultimate does.
 
 ### The Hush
 

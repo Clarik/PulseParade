@@ -359,7 +359,7 @@
 
   function retryWave() {
     var s = game.state;
-    s.heroes.forEach(function (h) { h.hp = h.maxHp; h.buff = 0; });
+    s.heroes.forEach(function (h) { h.hp = h.maxHp; h.buff = 0; h.regen = null; });
     s.sparks = C.SPARK_START;
     s.combo = 0;
     C.startWave(s, s.wave);
@@ -476,6 +476,7 @@
   function skillTargetText(skill) {
     if (skill.kind === 'heal') {
       if (skill.target === 'ally') return skill.revive ? 'heals or revives one bandmate' : 'heals one bandmate';
+      if (skill.regen) return 'heals the band, then again for ' + skill.regen + ' turns';
       return skill.revive ? 'heals the band, revives the fallen' : 'heals the band';
     }
     if (skill.kind === 'shield') return skill.reflect ? 'shields that hit back' : 'shields the band';
@@ -491,6 +492,8 @@
     if (skill.ramp) return 'one enemy, grows with every hit in a row';
     if (skill.stun === 'all') return 'hits all; all Great or better stuns them';
     if (skill.stun) return 'all Great or better stuns';
+    if (skill.weaken) return 'hits all; their next attack -' + Math.round(skill.weaken * 100) + '%';
+    if (skill.gale) return 'hits all; every enemy is weak to it';
     return skillTargetText(skill);
   }
 
@@ -638,7 +641,7 @@
     var pattern = C.buildEnemyPhrase(game.state);
     if (!pattern.length) {
       showBanner(stunned.join(' and ') + ' stunned!', 'No attacks this turn');
-      C.startPlayerTurn(game.state);
+      newPlayerTurn();
       later(1200, enterChoose);
       return;
     }
@@ -755,13 +758,13 @@
       startWaveMusic();
       var sig = C.ENEMIES[boss.type].phase2.attack;
       showBanner(boss.name + ': phase 2!', 'The tempo rises to ' + C.currentWave(s).bpm + ' BPM. Watch for ' + sig.name);
-      later(1400, kind === 'enemy' ? function () { C.startPlayerTurn(s); enterChoose(); }
+      later(1400, kind === 'enemy' ? function () { newPlayerTurn(); enterChoose(); }
         : C.readyHeroes(s).length ? enterChoose : startEnemyTurn);
       return;
     }
     if (kind === 'enemy') {
       var shifted = C.settleShifts(s);
-      C.startPlayerTurn(s);
+      newPlayerTurn();
       later(300, function () {
         if (shifted.length) {
           showBanner(shifted[0].name + ' shifts to ' + C.ELEMENTS[shifted[0].element].name, 'Your turn: hit her with what beats it');
@@ -775,12 +778,20 @@
     }
   }
 
+  // Start the band's turn, showing any healing that ticks.
+  function newPlayerTurn() {
+    showEvents(C.startPlayerTurn(game.state));
+  }
+
   function showEvents(events) {
     var nowMs = performance.now();
     events.forEach(function (e) {
       var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
       if (!pos) return;
-      if (e.type === 'stun') floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
+      if (e.type === 'heal') { if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081'); }
+      else if (e.type === 'regen') floater(pos.x, pos.y - 120, 'Healing ' + e.amount + ' x' + e.turns + ' turns', '#7ee081');
+      else if (e.type === 'weaken') floater(pos.x, pos.y - 120, 'Rattled: -' + e.amount + '%', '#ffb347');
+      else if (e.type === 'stun') floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
       else if (e.type === 'resist') floater(pos.x, pos.y - 90, 'RESISTED', '#c9bde6');
       else if (e.type === 'sparks') floater(pos.x, pos.y - 120, e.amount ? '+' + e.amount + ' Spark' + (e.amount > 1 ? 's' : '') : 'no Spark', e.amount ? SPARK_COLOR : '#b0a8c4');
       else if (e.type === 'buff') floater(pos.x, pos.y - 120, 'Next hit +' + e.amount + '%', '#ffb347');
@@ -1051,6 +1062,16 @@
       g.fillText('+' + Math.round(h.buff * 100) + '%', bx + 10, by + 4);
     }
 
+    if (h.regen && !down) {
+      // Healing song: a green plus and the turns left.
+      var rx = p.x - 34, ry = p.y - 70;
+      g.fillStyle = '#7ee081';
+      g.fillRect(rx - 2, ry - 7, 4, 14); g.fillRect(rx - 7, ry - 2, 14, 4);
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'right';
+      g.fillText('x' + h.regen.turns, rx - 9, ry + 4);
+    }
+
     g.font = 'bold 14px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
@@ -1183,6 +1204,14 @@
       drawEyes(0, -64 + bob, 6);
     }
     g.restore();
+
+    if (e.hp > 0 && e.weak) {
+      // Rattled: an orange down arrow, its next attack is softer.
+      var wx = p.x + 40 * s, wy = p.y - 70 * s;
+      g.fillStyle = '#ffb347';
+      g.beginPath(); g.moveTo(wx, wy + 10); g.lineTo(wx + 8, wy); g.lineTo(wx + 3, wy); g.lineTo(wx + 3, wy - 8);
+      g.lineTo(wx - 3, wy - 8); g.lineTo(wx - 3, wy); g.lineTo(wx - 8, wy); g.closePath(); g.fill();
+    }
 
     if (e.hp > 0 && e.stunned) {
       g.fillStyle = '#ffe066';

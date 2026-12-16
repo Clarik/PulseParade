@@ -124,6 +124,27 @@ test('every hero has 4 skills: free basic, Skill 1 for 1, Skill 2 for 2, ult for
   });
 });
 
+// What an ultimate does beyond its kind and target: its special extras.
+function ultEffect(id) {
+  var u = C.HEROES[id].skills.ult;
+  var extras = Object.keys(u).filter(function (k) {
+    return ['name', 'kind', 'target', 'power', 'cost', 'gain', 'pattern'].indexOf(k) < 0;
+  }).sort();
+  return { kind: u.kind, target: u.target, extras: extras };
+}
+
+test('every ultimate is different: no two do the same thing', function () {
+  var seen = {};
+  C.ROSTER.forEach(function (id) {
+    var e = ultEffect(id);
+    // A plain hit or heal is not an ultimate of its own.
+    assert.ok(e.kind === 'encore' || e.extras.length > 0, id + ' ult has no special effect');
+    var key = e.kind + '/' + e.target + '/' + e.extras.join('+');
+    assert.equal(seen[key], undefined, id + ' ult does the same as ' + seen[key]);
+    seen[key] = id;
+  });
+});
+
 test('skills spend Sparks; Basic and Skill 1 earn them back, capped at 6', function () {
   var s = C.newGame(1);
   assert.equal(C.canUse(s, 'kettle', 'ult'), false);
@@ -257,15 +278,54 @@ test('Curtain Call can bring a downed bandmate back, then heals them', function 
   assert.equal(s.heroes[0].hp, 45); // + 14 * 1.5
 });
 
-test('Sanctuary Bells revives every downed hero', function () {
+test('Sanctuary Bells heals the band now and again at the start of the next two turns', function () {
   var s = C.newGame(1);
   s.sparks = 4;
-  s.heroes[0].hp = 0; s.heroes[1].hp = 0;
+  s.heroes.forEach(function (h) { h.hp = 50; });
+  s.heroes[1].hp = 0; // no revive: that is Aria's ult
   var notes = C.beginHeroAction(s, 'chime', 'ult', null);
+  notes.forEach(function (n) { n.grade = 'great'; C.applyNote(s, n, 'great'); });
+  assert.equal(s.heroes[1].hp, 0);
+  var ev = C.finishHeroAction(s, notes);
+  var regen = ev.filter(function (e) { return e.type === 'regen'; });
+  assert.equal(regen.length, 2);
+  assert.equal(regen[0].amount, 8); // 7 * 1.2
+  var hp = s.heroes[0].hp;
+  var tick = C.startPlayerTurn(s).filter(function (e) { return e.type === 'heal'; });
+  assert.equal(tick.length, 2);
+  assert.equal(s.heroes[0].hp, hp + 8);
+  C.startPlayerTurn(s);
+  assert.equal(s.heroes[0].hp, hp + 16);
+  assert.equal(C.startPlayerTurn(s).length, 0); // two turns only
+  assert.equal(s.heroes[0].regen, null);
+});
+
+test('Earthshaker rattles every enemy: their next attack hits 40% softer, once', function () {
+  var s = C.newGame(1);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'kettle', 'ult', null);
+  notes.forEach(function (n, i) { n.grade = i < 4 ? 'good' : 'miss'; });
+  var ev = C.finishHeroAction(s, notes);
+  assert.equal(ev.filter(function (e) { return e.type === 'weaken'; }).length, 2);
+  var hits = C.buildEnemyPhrase(s).filter(function (n) { return !n.decoy; });
+  hits.forEach(function (n) { assert.equal(n.raw, Math.round(13 * 0.6)); });
+  C.startPlayerTurn(s);
+  C.buildEnemyPhrase(s).forEach(function (n) { assert.equal(n.raw, 13); });
+  // Under half the notes landed: no rattle.
+  s.sparks = 4;
+  notes = C.beginHeroAction(s, 'kettle', 'ult', null);
+  notes.forEach(function (n, i) { n.grade = i < 3 ? 'good' : 'miss'; });
+  assert.equal(C.finishHeroAction(s, notes).filter(function (e) { return e.type === 'weaken'; }).length, 0);
+});
+
+test('Hurricane Reel is a gale: every enemy takes it as Strong', function () {
+  var s = C.newGame(1, ['reed', 'kettle', 'chime'], ['wisp', 'golem']);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'reed', 'ult', null);
   var ev = C.applyNote(s, notes[0], 'great');
-  assert.equal(ev.filter(function (e) { return e.type === 'revive'; }).length, 2);
-  assert.equal(s.heroes[0].hp, 24);
-  assert.equal(s.heroes[1].hp, 19);
+  var dmg = ev.filter(function (e) { return e.type === 'damage'; });
+  assert.equal(dmg.length, 2);
+  dmg.forEach(function (e) { assert.equal(e.edge, 'strong'); assert.equal(e.amount, C.noteDamage(9, 'great', 0, 1.5)); });
 });
 
 test('Mirror Shake shields hit back at the attacker', function () {
