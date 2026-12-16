@@ -492,6 +492,7 @@
     if (skill.ramp) return 'one enemy, grows with every hit in a row';
     if (skill.stun === 'all') return 'hits all; all Great or better stuns them';
     if (skill.stun) return 'all Great or better stuns';
+    if (skill.poison) return (skill.target === 'all' ? 'hits all' : 'hits one') + '; dust hurts for 3 turns';
     if (skill.weaken) return 'hits all; their next attack -' + Math.round(skill.weaken * 100) + '%';
     if (skill.gale) return 'hits all; every enemy is weak to it';
     return skillTargetText(skill);
@@ -637,6 +638,29 @@
   }
 
   function startEnemyTurn() {
+    showEvents(C.beginEnemyTurn(game.state));
+    if (C.waveCleared(game.state)) {
+      later(700, C.isLastWave(game.state) ? showVictory : showWaveClear);
+      return;
+    }
+    var boss = game.phaseShift ? C.findEnemy(game.state, game.phaseShift) : null;
+    game.phaseShift = null;
+    if (boss && boss.hp > 0) {
+      phaseBanner(boss);
+      later(1400, enemyAttacks);
+      return;
+    }
+    enemyAttacks();
+  }
+
+  function phaseBanner(boss) {
+    // The tempo change waits until now so no phrase plays across it.
+    startWaveMusic();
+    var sig = C.ENEMIES[boss.type].phase2.attack;
+    showBanner(boss.name + ': phase 2!', 'The tempo rises to ' + C.currentWave(game.state).bpm + ' BPM. Watch for ' + sig.name);
+  }
+
+  function enemyAttacks() {
     var stunned = C.stunnedSkippers(game.state).map(function (e) { return e.name; });
     var pattern = C.buildEnemyPhrase(game.state);
     if (!pattern.length) {
@@ -754,10 +778,7 @@
     if (C.partyDown(s)) { later(600, showDefeat); return; }
     if (C.waveCleared(s)) { later(600, C.isLastWave(s) ? showVictory : showWaveClear); return; }
     if (boss && boss.hp > 0) {
-      // The tempo change waits until now so no phrase plays across it.
-      startWaveMusic();
-      var sig = C.ENEMIES[boss.type].phase2.attack;
-      showBanner(boss.name + ': phase 2!', 'The tempo rises to ' + C.currentWave(s).bpm + ' BPM. Watch for ' + sig.name);
+      phaseBanner(boss);
       later(1400, kind === 'enemy' ? function () { newPlayerTurn(); enterChoose(); }
         : C.readyHeroes(s).length ? enterChoose : startEnemyTurn);
       return;
@@ -789,6 +810,10 @@
       var pos = e.side === 'enemy' ? enemyPos(e.id) : heroPos(e.id);
       if (!pos) return;
       if (e.type === 'heal') { if (e.amount) floater(pos.x, pos.y - 60, '+' + e.amount, '#7ee081'); }
+      else if (e.type === 'damage') { anim(e.id).flash = nowMs; floater(pos.x, pos.y - 60, '-' + e.amount + (e.grade === 'poison' ? ' dust' : ''), '#c7a6ff'); }
+      else if (e.type === 'ko') anim(e.id).ko = nowMs;
+      else if (e.type === 'phase') { floater(pos.x, pos.y - 110, 'PHASE 2!', '#ff6b6b'); game.phaseShift = e.id; }
+      else if (e.type === 'poison') floater(pos.x, pos.y - 120, 'Dusted: ' + e.amount + ' x' + e.turns + ' turns', '#c7a6ff');
       else if (e.type === 'regen') floater(pos.x, pos.y - 120, 'Healing ' + e.amount + ' x' + e.turns + ' turns', '#7ee081');
       else if (e.type === 'weaken') floater(pos.x, pos.y - 120, 'Rattled: -' + e.amount + '%', '#ffb347');
       else if (e.type === 'stun') floater(pos.x, pos.y - 90, 'STUNNED!', '#ffe066');
@@ -1181,6 +1206,18 @@
       g.fillStyle = '#ffb347';
       g.beginPath(); g.moveTo(wx, wy + 10); g.lineTo(wx + 8, wy); g.lineTo(wx + 3, wy); g.lineTo(wx + 3, wy - 8);
       g.lineTo(wx - 3, wy - 8); g.lineTo(wx - 3, wy); g.lineTo(wx - 8, wy); g.closePath(); g.fill();
+    }
+
+    if (e.hp > 0 && e.poison) {
+      // Sleepy dust: purple specks drifting up, and the turns left.
+      g.fillStyle = '#c7a6ff';
+      for (var q = 0; q < 4; q++) {
+        var dy = ((nowMs / 25 + q * 20) % 60);
+        g.beginPath(); g.arc(p.x - 30 * s + q * 6, p.y - 20 - dy, 2.5, 0, Math.PI * 2); g.fill();
+      }
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'right';
+      g.fillText('x' + e.poison.turns, p.x - 34 * s, p.y - 4);
     }
 
     if (e.hp > 0 && e.stunned) {

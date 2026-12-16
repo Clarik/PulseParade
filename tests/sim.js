@@ -25,7 +25,10 @@ function useful(s, h, key) {
     return (sk.revive && down) || hurt(s, key === 'skill1' ? 0.7 : 0.5).length > 0;
   }
   if (sk.kind === 'buff') return C.readyHeroes(s).some(function (x) { return x.id !== h.id; });
-  if (sk.kind === 'encore') return C.readyHeroes(s).length === 1; // everyone else has played
+  if (sk.kind === 'encore') {
+    // Everyone else has played, and someone else is still standing.
+    return C.readyHeroes(s).length === 1 && C.livingHeroes(s).length > 1;
+  }
   if (sk.kind === 'shield') return key !== 'skill1';
   return true;
 }
@@ -37,8 +40,10 @@ function chooseSkill(s, h) {
     var sk = C.HEROES[h.id].skills[key];
     if (!useful(s, h, key)) continue;
     // Save up for the ult unless the skill is support that is needed now.
-    if (key === 'skill2' && sk.kind === 'hit' && !sk.stun && s.sparks < 6) continue;
-    if (key === 'skill1' && sk.kind === 'hit') continue;
+    // Dust is worth spreading while some enemy is still clean.
+    var dusty = sk.poison && C.livingEnemies(s).some(function (e) { return !e.poison; });
+    if (key === 'skill2' && sk.kind === 'hit' && !sk.stun && !dusty && s.sparks < 6) continue;
+    if (key === 'skill1' && sk.kind === 'hit' && !dusty) continue;
     return key;
   }
   return 'basic';
@@ -77,6 +82,8 @@ function sim(profile, seed, party, foes) {
       C.nextWave(s);
       continue;
     }
+    C.beginEnemyTurn(s);
+    if (C.waveCleared(s)) continue;
     C.buildEnemyPhrase(s).forEach(function (n) { C.applyNote(s, n, pick()); });
     if (C.partyDown(s)) return false;
     C.startPlayerTurn(s);

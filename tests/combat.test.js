@@ -328,6 +328,46 @@ test('Hurricane Reel is a gale: every enemy takes it as Strong', function () {
   dmg.forEach(function (e) { assert.equal(e.edge, 'strong'); assert.equal(e.amount, C.noteDamage(9, 'great', 0, 1.5)); });
 });
 
+test('Mumblemoth dust hurts each enemy hit at the start of its next 3 turns', function () {
+  var s = C.newGame(1, ['moth', 'kettle', 'chime']);
+  var target = s.enemies[1];
+  var notes = C.beginHeroAction(s, 'moth', 'skill1', target.uid);
+  notes.forEach(function (n) { n.grade = 'great'; C.applyNote(s, n, 'great'); });
+  var ev = C.finishHeroAction(s, notes);
+  var dust = ev.filter(function (e) { return e.type === 'poison'; });
+  assert.deepEqual(dust.map(function (e) { return e.id; }), [target.uid]);
+  assert.equal(dust[0].amount, 8); // 7 * 1.2
+  var hp = target.hp;
+  [1, 2, 3].forEach(function (turn) {
+    var tick = C.beginEnemyTurn(s);
+    assert.deepEqual(tick.map(function (e) { return e.type + ':' + e.amount; }), ['damage:8'], 'turn ' + turn);
+    assert.equal(target.hp, hp - 8 * turn);
+  });
+  assert.deepEqual(C.beginEnemyTurn(s), []);
+  assert.equal(target.poison, null);
+});
+
+test('Lullaby Swarm dusts every enemy, and dust can finish one off', function () {
+  var s = C.newGame(1, ['moth', 'kettle', 'chime']);
+  s.sparks = 4;
+  var notes = C.beginHeroAction(s, 'moth', 'ult', null);
+  notes.forEach(function (n) { n.grade = 'perfect'; });
+  assert.equal(C.finishHeroAction(s, notes).filter(function (e) { return e.type === 'poison'; }).length, 2);
+  s.enemies[0].hp = 5;
+  var ev = C.beginEnemyTurn(s);
+  assert.ok(ev.some(function (e) { return e.type === 'ko' && e.id === s.enemies[0].uid; }));
+  assert.equal(s.enemies[0].poison, null);
+  // A stronger dose replaces a weaker one; a weaker one only resets the turns.
+  assert.equal(s.enemies[1].poison.amount, 18);
+  s.enemies[1].poison.turns = 1;
+  s.heroes[0].acted = false;
+  s.sparks = 1;
+  notes = C.beginHeroAction(s, 'moth', 'skill1', s.enemies[1].uid);
+  notes.forEach(function (n) { n.grade = 'good'; });
+  C.finishHeroAction(s, notes);
+  assert.deepEqual(s.enemies[1].poison, { amount: 18, turns: 3 });
+});
+
 test('Mirror Shake shields hit back at the attacker', function () {
   var s = C.newGame(1, ['tamba', 'reed', 'chime']);
   s.sparks = 4;
@@ -502,7 +542,11 @@ test('choose your own party; invalid parties fall back to the default', function
   assert.deepEqual(C.newGame(1, ['brio', 'brio', 'mira']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.deepEqual(C.newGame(1, ['brio']).heroes.map(function (h) { return h.id; }), C.DEFAULT_PARTY);
   assert.equal(C.validParty(['kettle', 'nobody', 'mira']), false);
-  assert.equal(C.ROSTER.length, 8);
+  C.ROSTER.forEach(function (id, i) {
+    assert.ok(C.HEROES[id], id);
+    assert.equal(C.ROSTER.indexOf(id), i, id + ' listed twice');
+  });
+  assert.deepEqual(Object.keys(C.HEROES).sort(), C.ROSTER.slice().sort());
 });
 
 test('Crescendo grows with each hit in a row and resets on a miss', function () {

@@ -86,7 +86,8 @@
   // back up), reflect (shields hit back), gain (Sparks earned), weaken
   // (enemies hit this much softer next attack, if half the notes land), gale
   // (every enemy counts as weak to it), regen (heals again at the start of
-  // this many turns).
+  // this many turns), poison (each enemy hit loses about this much HP at
+  // the start of each of its next 3 turns).
   function S(name, kind, target, power, cost, pattern, extra) {
     var sk = { name: name, kind: kind, target: target, power: power, cost: cost, gain: cost <= 1 ? 2 : 0, pattern: P(pattern) };
     for (var k in extra || {}) sk[k] = extra[k];
@@ -175,10 +176,22 @@
       }
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton'];
+  // Creatures of the Hush can join the band too.
+  HEROES.moth = {
+    name: 'Mumblemoth', role: 'Duster', maxHp: 105, color: '#7d8bb0', element: 'breeze', creature: true,
+    blurb: 'Sleepy dust that keeps hurting for 3 turns; the ult dusts every enemy.',
+    skills: {
+      basic: S('Flutter', 'hit', 'one', 8, 0, '0L 0.5L 1R 1.5R 2L 3R'),
+      skill1: S('Itchy Dust', 'hit', 'one', 5, 1, '0L 1R 2L 3R', { poison: 7 }),
+      skill2: S('Dust Cloud', 'hit', 'all', 3, 2, '0L 0.5L 1R 1.5R 2L 3R', { poison: 4 }),
+      ult: S('Lullaby Swarm', 'hit', 'all', 6, 4, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.5R', { poison: 12 })
+    }
+  };
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
   var ENCORE_NEEDS = 0.5; // Da Capo works if at least half its notes land
+  var POISON_TURNS = 3;
 
   // Each enemy attacks with its own rhythm. `attack.tag` is the tell shown
   // before the notes arrive. Lanes may be mirrored at random.
@@ -200,7 +213,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1400, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1350, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -321,7 +334,7 @@
 
   function makeEnemy(type, index) {
     var d = ENEMIES[type];
-    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element, weak: 0 };
+    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element, weak: 0, poison: null };
   }
 
   function validParty(party) {
@@ -474,7 +487,7 @@
         beat: p.beat, lane: p.lane, hold: p.hold, kind: skill.kind, actor: heroId, skill: skillKey,
         target: skill.target, targetUid: targetUid, allyId: skill.target === 'ally' ? allyId : null,
         power: skill.power, ramp: skill.ramp || 0, stun: skill.stun || null,
-        revive: !!skill.revive, reflect: !!skill.reflect, gale: !!skill.gale
+        revive: !!skill.revive, reflect: !!skill.reflect, gale: !!skill.gale, poison: skill.poison || 0
       };
     });
   }
@@ -532,6 +545,25 @@
       }
     }
 
+    if (skill && skill.poison) {
+      var mult = grades.reduce(function (a, g) { return a + HIT_MULT[g]; }, 0) / grades.length;
+      var dose = Math.round(skill.poison * mult);
+      if (dose > 0) {
+        var hit;
+        if (first.target === 'all') hit = livingEnemies(state);
+        else {
+          var one = findEnemy(state, first.targetUid);
+          if (!one || !alive(one)) one = livingEnemies(state)[0];
+          hit = one ? [one] : [];
+        }
+        hit.forEach(function (e) {
+          var cur = e.poison ? e.poison.amount : 0;
+          e.poison = { amount: Math.max(cur, dose), turns: POISON_TURNS };
+          events.push({ type: 'poison', side: 'enemy', id: e.uid, amount: e.poison.amount, turns: POISON_TURNS });
+        });
+      }
+    }
+
     if (skill && skill.regen) {
       var per = grades.reduce(function (a, g) { return a + HIT_MULT[g]; }, 0) / grades.length;
       var amount = Math.round(skill.power * per);
@@ -554,6 +586,19 @@
         }
       }
     }
+    return events;
+  }
+
+  // Start of the enemy turn, before the attacks: poison ticks. Returns
+  // events (damage, and a KO if the poison finishes one off).
+  function beginEnemyTurn(state) {
+    var events = [];
+    livingEnemies(state).forEach(function (e) {
+      if (!e.poison) return;
+      damageEnemy(e, e.poison.amount, 'poison', null, events);
+      e.poison.turns -= 1;
+      if (e.poison.turns <= 0 || !alive(e)) e.poison = null;
+    });
     return events;
   }
 
@@ -747,6 +792,6 @@
     skillOf: skillOf, canUse: canUse, allyChoices: allyChoices, suggestAlly: suggestAlly,
     findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers, settleShifts: settleShifts, nextElement: nextElement,
     beginHeroAction: beginHeroAction, finishHeroAction: finishHeroAction,
-    buildEnemyPhrase: buildEnemyPhrase, applyNote: applyNote
+    buildEnemyPhrase: buildEnemyPhrase, beginEnemyTurn: beginEnemyTurn, applyNote: applyNote
   };
 });
