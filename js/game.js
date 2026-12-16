@@ -1020,26 +1020,7 @@
     if (down) { g.rotate(-Math.PI / 2.4); g.globalAlpha = 0.4; }
     else if (h.acted && game.mode === 'choose') g.globalAlpha = 0.6;
     var flash = a && nowMs - a.flash < 120;
-
-    // Legs and body.
-    g.fillStyle = '#3a2f55';
-    g.fillRect(-14, 14, 10, 20); g.fillRect(4, 14, 10, 20);
-    g.fillStyle = flash ? '#ffffff' : d.color;
-    roundRect(-26, -26, 52, 46, 16); g.fill();
-    // Head.
-    g.fillStyle = flash ? '#ffffff' : '#f6d9b8';
-    g.beginPath(); g.arc(0, -40, 20, 0, Math.PI * 2); g.fill();
-    // Parade hat.
-    g.fillStyle = d.color;
-    g.fillRect(-14, -70, 28, 14);
-    g.fillRect(-20, -58, 40, 5);
-    g.fillStyle = '#ffe066';
-    g.beginPath(); g.arc(0, -74, 4, 0, Math.PI * 2); g.fill();
-    // Eyes.
-    g.fillStyle = '#2b2045';
-    if (down) { g.fillRect(-9, -43, 7, 2); g.fillRect(3, -43, 7, 2); }
-    else { g.beginPath(); g.arc(-7, -42, 3, 0, Math.PI * 2); g.arc(7, -42, 3, 0, Math.PI * 2); g.fill(); }
-    drawInstrument(h.id);
+    drawFigure(h.id, flash, down, nowMs / 1000, 1);
     g.restore();
 
     if (h.shield > 0 && !down) {
@@ -1078,6 +1059,41 @@
     g.fillText(d.name, p.x, p.y + 60);
     drawElement(d.element, p.x - 44, p.y + 55, 7);
     drawHpBar(p.x, p.y + 68, h.hp, h.maxHp, '#7ee081');
+  }
+
+  // A band member in parade uniform, facing right (`dir` -1 faces left).
+  function drawBandFigure(id, flash, down, dir) {
+    var d = C.HEROES[id];
+    g.save();
+    g.scale(dir, 1);
+    // Legs and body.
+    g.fillStyle = '#3a2f55';
+    g.fillRect(-14, 14, 10, 20); g.fillRect(4, 14, 10, 20);
+    g.fillStyle = flash ? '#ffffff' : d.color;
+    roundRect(-26, -26, 52, 46, 16); g.fill();
+    // Head.
+    g.fillStyle = flash ? '#ffffff' : '#f6d9b8';
+    g.beginPath(); g.arc(0, -40, 20, 0, Math.PI * 2); g.fill();
+    // Parade hat.
+    g.fillStyle = d.color;
+    g.fillRect(-14, -70, 28, 14);
+    g.fillRect(-20, -58, 40, 5);
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(0, -74, 4, 0, Math.PI * 2); g.fill();
+    // Eyes.
+    g.fillStyle = '#2b2045';
+    if (down) { g.fillRect(-9, -43, 7, 2); g.fillRect(3, -43, 7, 2); }
+    else { g.beginPath(); g.arc(-7, -42, 3, 0, Math.PI * 2); g.arc(7, -42, 3, 0, Math.PI * 2); g.fill(); }
+    drawInstrument(id);
+    g.restore();
+  }
+
+  // Any character, on either side. Band members face the enemy: right on
+  // the band's side (dir 1), left on the enemy side (dir -1). Creatures are
+  // drawn as they are; `t` is the time in seconds for their flutter.
+  function drawFigure(id, flash, down, t, dir, seed) {
+    if (C.HEROES[id] && !C.HEROES[id].creature) drawBandFigure(id, flash, down, dir);
+    else drawCreature(id, flash, t, -dir, seed);
   }
 
   function drawInstrument(id) {
@@ -1142,7 +1158,6 @@
     var y = p.y;
     var s = d.size;
     var flash = a && nowMs - a.flash < 120;
-    var body = flash ? '#ffffff' : d.color;
 
     if (e.phase === C.PHASE_TWO && e.hp > 0) {
       // Second phase: a red aura that throbs with the beat.
@@ -1157,52 +1172,7 @@
     g.save();
     g.globalAlpha = alpha;
     g.translate(x, y);
-    var bob = Math.sin(t * 3 + p.x) * 3;
-    g.fillStyle = body;
-    if (e.type === 'moth') {
-      var flap = Math.abs(Math.sin(t * 9)) * 0.6 + 0.4;
-      g.globalAlpha = alpha * 0.6;
-      g.beginPath(); g.ellipse(-22, -10 + bob, 22 * flap, 30, -0.4, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.ellipse(22, -10 + bob, 22 * flap, 30, 0.4, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = alpha;
-      g.beginPath(); g.ellipse(0, -4 + bob, 16, 28, 0, 0, Math.PI * 2); g.fill();
-      drawEyes(0, -14 + bob, 6);
-    } else if (e.type === 'slug') {
-      roundRect(-42, 0, 84, 32, 16); g.fill();
-      g.beginPath(); g.arc(-26, 4, 22, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = body; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(-32, -14); g.lineTo(-38, -32); g.moveTo(-20, -14); g.lineTo(-16, -32); g.stroke();
-      g.strokeStyle = '#e8f37a'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 2); g.lineTo(14, 12); g.lineTo(24, 4); g.stroke();
-      drawEyes(-26, 0, 5);
-    } else if (e.type === 'wisp') {
-      // A trembling flame of cold light.
-      var sh = Math.sin(t * 22) * 2;
-      g.globalAlpha = alpha * 0.85;
-      g.beginPath();
-      g.moveTo(sh, -50 + bob);
-      g.quadraticCurveTo(30, -20 + bob, 22 + sh, 10 + bob);
-      g.quadraticCurveTo(0, 30 + bob, -22 - sh, 10 + bob);
-      g.quadraticCurveTo(-30, -20 + bob, sh, -50 + bob);
-      g.fill();
-      g.globalAlpha = alpha;
-      drawEyes(0, -6 + bob, 5);
-    } else if (e.type === 'golem') {
-      roundRect(-40, -56, 80, 90, 12); g.fill();
-      g.strokeStyle = '#00000044'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(-20, -40); g.lineTo(-8, -20); g.lineTo(-18, 4); g.moveTo(22, -10); g.lineTo(10, 20); g.stroke();
-      drawEyes(0, -32, 7);
-    } else {
-      // Lady Lull: tall cloak, pale mask, crown.
-      g.beginPath(); g.moveTo(0, -60 + bob); g.lineTo(46, 34); g.lineTo(-46, 34); g.closePath(); g.fill();
-      g.fillStyle = flash ? '#ffffff' : '#e9e4f5';
-      g.beginPath(); g.ellipse(0, -62 + bob, 22, 26, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#ffe066';
-      g.beginPath();
-      g.moveTo(-18, -84 + bob); g.lineTo(-12, -100 + bob); g.lineTo(-4, -88 + bob); g.lineTo(0, -104 + bob);
-      g.lineTo(4, -88 + bob); g.lineTo(12, -100 + bob); g.lineTo(18, -84 + bob); g.closePath(); g.fill();
-      drawEyes(0, -64 + bob, 6);
-    }
+    drawFigure(e.type, flash, false, t, -1, p.x);
     g.restore();
 
     if (e.hp > 0 && e.weak) {
@@ -1235,6 +1205,64 @@
       drawElement(e.element, p.x - 58, p.y + 55, 7);
       drawHpBar(p.x, p.y + 68, e.hp, e.maxHp, '#ff6b6b');
     }
+  }
+
+  // A creature of the Hush. `seed` varies the bobbing between creatures;
+  // `dir` -1 mirrors it (on the band's side it faces the enemy too).
+  function drawCreature(type, flash, t, dir, seed) {
+    var d = C.ENEMIES[type];
+    var alpha = g.globalAlpha;
+    var body = flash ? '#ffffff' : d.color;
+    var bob = Math.sin(t * 3 + (seed || 0)) * 3;
+    g.save();
+    g.scale(dir, 1);
+    g.fillStyle = body;
+
+    if (type === 'moth') {
+      var flap = Math.abs(Math.sin(t * 9)) * 0.6 + 0.4;
+      g.globalAlpha = alpha * 0.6;
+      g.beginPath(); g.ellipse(-22, -10 + bob, 22 * flap, 30, -0.4, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(22, -10 + bob, 22 * flap, 30, 0.4, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = alpha;
+      g.beginPath(); g.ellipse(0, -4 + bob, 16, 28, 0, 0, Math.PI * 2); g.fill();
+      drawEyes(0, -14 + bob, 6);
+    } else if (type === 'slug') {
+      roundRect(-42, 0, 84, 32, 16); g.fill();
+      g.beginPath(); g.arc(-26, 4, 22, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = body; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(-32, -14); g.lineTo(-38, -32); g.moveTo(-20, -14); g.lineTo(-16, -32); g.stroke();
+      g.strokeStyle = '#e8f37a'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 2); g.lineTo(14, 12); g.lineTo(24, 4); g.stroke();
+      drawEyes(-26, 0, 5);
+    } else if (type === 'wisp') {
+      // A trembling flame of cold light.
+      var sh = Math.sin(t * 22) * 2;
+      g.globalAlpha = alpha * 0.85;
+      g.beginPath();
+      g.moveTo(sh, -50 + bob);
+      g.quadraticCurveTo(30, -20 + bob, 22 + sh, 10 + bob);
+      g.quadraticCurveTo(0, 30 + bob, -22 - sh, 10 + bob);
+      g.quadraticCurveTo(-30, -20 + bob, sh, -50 + bob);
+      g.fill();
+      g.globalAlpha = alpha;
+      drawEyes(0, -6 + bob, 5);
+    } else if (type === 'golem') {
+      roundRect(-40, -56, 80, 90, 12); g.fill();
+      g.strokeStyle = '#00000044'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(-20, -40); g.lineTo(-8, -20); g.lineTo(-18, 4); g.moveTo(22, -10); g.lineTo(10, 20); g.stroke();
+      drawEyes(0, -32, 7);
+    } else {
+      // Lady Lull: tall cloak, pale mask, crown.
+      g.beginPath(); g.moveTo(0, -60 + bob); g.lineTo(46, 34); g.lineTo(-46, 34); g.closePath(); g.fill();
+      g.fillStyle = flash ? '#ffffff' : '#e9e4f5';
+      g.beginPath(); g.ellipse(0, -62 + bob, 22, 26, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffe066';
+      g.beginPath();
+      g.moveTo(-18, -84 + bob); g.lineTo(-12, -100 + bob); g.lineTo(-4, -88 + bob); g.lineTo(0, -104 + bob);
+      g.lineTo(4, -88 + bob); g.lineTo(12, -100 + bob); g.lineTo(18, -84 + bob); g.closePath(); g.fill();
+      drawEyes(0, -64 + bob, 6);
+    }
+    g.restore();
   }
 
   function drawEyes(x, y, r) {
