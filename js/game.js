@@ -23,6 +23,8 @@
   var KEY_LANES = { f: 'L', d: 'L', j: 'R', k: 'R' };
   var SKILL_KEY = { q: 'basic', w: 'skill1', e: 'skill2', r: 'ult' };
   var SKILL_LETTER = { basic: 'Q', skill1: 'W', skill2: 'E', ult: 'R' };
+  // Keys that pick the cards on the band and opponent screens, in order.
+  var PICK_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
   var SKILL_LABEL = { basic: 'Basic', skill1: 'Skill 1', skill2: 'Skill 2', ult: 'Ultimate' };
   var SPARK_COLOR = '#ffd84a';
   var SETTINGS_KEY = 'pulseParade.settings.v1';
@@ -155,7 +157,7 @@
         return '<span class="sk">' + SKILL_LETTER[key] + ' ' + sk.name + costHtml(sk) + ': ' + skillText(sk) + '</span>';
       }).join('');
       return '<button class="hero-card' + (on ? ' on' : '') + '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
-        '<span class="num">' + (i + 1) + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
+        '<span class="num">' + (PICK_KEYS[i] || '') + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
         '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
         '<span class="blurb">' + h.blurb + '</span>' + skills + '</button>';
     }).join('');
@@ -171,7 +173,7 @@
     showScreen(
       '<h2>Pick your band</h2>' +
       '<p class="mode-tag">' + (game.custom ? 'Custom battle, step 1 of 2' : 'Campaign') + '</p>' +
-      '<p>Choose ' + C.PARTY_SIZE + ' heroes (click or keys 1-' + C.ROSTER.length + ').</p>' +
+      '<p>Choose ' + C.PARTY_SIZE + ' of the ' + C.ROSTER.length + ' (click, or keys 1-9, 0, - and =).</p>' +
       '<p class="lineup">Your band: ' + band.join(' &middot; ') + '</p>' +
       '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
@@ -1622,8 +1624,8 @@
       else if (k === 'r') randomFoes();
       return;
     }
-    if (game.mode === 'select' && /^[1-9]$/.test(k)) {
-      var id = C.ROSTER[parseInt(k, 10) - 1];
+    if (game.mode === 'select' && PICK_KEYS.indexOf(k) >= 0) {
+      var id = C.ROSTER[PICK_KEYS.indexOf(k)];
       if (id) togglePick(id);
       return;
     }

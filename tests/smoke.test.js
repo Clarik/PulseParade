@@ -170,6 +170,21 @@ test('title leads to hero select; pick three and march', function () {
   assert.equal(h.game.heroId, 'mira');
 });
 
+test('the band select shows all 12 characters; keys 0, - and = pick the last three', function () {
+  var h = boot();
+  h.api.actions.select();
+  var html = h.els.screen.innerHTML;
+  assert.equal(html.split('class="hero-card').length - 1, 12);
+  ['Mumblemoth', 'Static Slug', 'Tremble Wisp', 'Mute Golem'].forEach(function (n) { assert.ok(html.indexOf(n) >= 0, n); });
+  ['1', '2', '3'].forEach(function (k) { h.key(k); });
+  ['0', '-', '='].forEach(function (k) { h.key(k); });
+  assert.deepEqual(Array.from(h.game.pick), ['slug', 'wisp', 'golem']);
+  h.api.actions.start();
+  assert.equal(h.game.mode, 'choose');
+  h.wait(0.5); // draws creatures on the band's side
+  assert.deepEqual(Array.from(h.game.state.heroes, function (x) { return x.id; }), ['slug', 'wisp', 'golem']);
+});
+
 test('perfect play with the new band (holds, shields, stuns) wins', function () {
   var h = boot();
   h.api.actions.select();
