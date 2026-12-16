@@ -104,7 +104,7 @@ test('Sparks earned: 1 at 25% of notes landed, 2 at 75%', function () {
   assert.equal(C.sparksEarned(0, g(4, 4)), 0);
 });
 
-test('every hero has 4 skills: free basic, Skill 1 for 1, Skill 2 for 2, ult for 4', function () {
+test('every hero has 4 skills: free basic, Skill 1 for 1, Skill 2 for 2, ult for 4; Basic and Skill 1 earn Sparks', function () {
   C.ROSTER.forEach(function (id) {
     var h = C.HEROES[id];
     assert.deepEqual(Object.keys(h.skills), C.SKILL_KEYS, id);
@@ -113,7 +113,7 @@ test('every hero has 4 skills: free basic, Skill 1 for 1, Skill 2 for 2, ult for
     assert.equal(h.skills.skill2.cost, 2);
     assert.equal(h.skills.ult.cost, 4);
     assert.equal(h.skills.basic.gain, 2);
-    assert.equal(h.skills.skill1.gain, 2);
+    assert.ok(h.skills.skill1.gain >= 2, id);
     assert.equal(h.skills.skill2.gain, 0);
     assert.equal(h.skills.ult.gain, 0);
     C.SKILL_KEYS.forEach(function (k) {
@@ -366,6 +366,26 @@ test('Lullaby Swarm dusts every enemy, and dust can finish one off', function ()
   notes.forEach(function (n) { n.grade = 'good'; });
   C.finishHeroAction(s, notes);
   assert.deepEqual(s.enemies[1].poison, { amount: 18, turns: 3 });
+});
+
+test('Static Slug: Static Build earns up to 3 Sparks, Overload pours in every Spark left', function () {
+  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'good' : 'miss'); return a; }
+  assert.deepEqual([1, 2, 3, 4].map(function (h) { return C.sparksEarned(3, g(h, 4)); }), [1, 2, 3, 3]);
+  var s = C.newGame(1, ['slug', 'kettle', 'chime']);
+  var notes = C.beginHeroAction(s, 'slug', 'skill1', s.enemies[0].uid);
+  notes.forEach(function (n) { n.grade = 'great'; });
+  assert.equal(C.finishHeroAction(s, notes)[0].amount, 3);
+  assert.equal(s.sparks, 4); // 2 - 1 + 3
+  s.sparks = 6;
+  s.heroes[0].acted = false;
+  notes = C.beginHeroAction(s, 'slug', 'ult', s.enemies[0].uid);
+  assert.equal(s.sparks, 0);
+  assert.equal(notes[0].power, 18); // 9 * (1 + 0.5 * 2 left over)
+  var ev = C.finishHeroAction(s, notes);
+  assert.deepEqual(ev[0], { type: 'overload', side: 'hero', id: 'slug', amount: 2 });
+  s.sparks = 4;
+  s.heroes[0].acted = false;
+  assert.equal(C.beginHeroAction(s, 'slug', 'ult', s.enemies[0].uid)[0].power, 9);
 });
 
 test('Mirror Shake shields hit back at the attacker', function () {

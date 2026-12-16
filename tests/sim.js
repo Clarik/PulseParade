@@ -43,7 +43,11 @@ function chooseSkill(s, h) {
     // Dust is worth spreading while some enemy is still clean.
     var dusty = sk.poison && C.livingEnemies(s).some(function (e) { return !e.poison; });
     if (key === 'skill2' && sk.kind === 'hit' && !sk.stun && !dusty && s.sparks < 6) continue;
-    if (key === 'skill1' && sk.kind === 'hit' && !dusty) continue;
+    // A Spark builder charges up until the pool is nearly full.
+    var builds = sk.gain > 2 && s.sparks < C.SPARK_MAX - 1;
+    if (key === 'skill1' && sk.kind === 'hit' && !dusty && !builds) continue;
+    // Overload waits for a full pool.
+    if (key === 'ult' && sk.overload && s.sparks < C.SPARK_MAX) continue;
     return key;
   }
   return 'basic';

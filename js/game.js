@@ -492,6 +492,7 @@
     if (skill.ramp) return 'one enemy, grows with every hit in a row';
     if (skill.stun === 'all') return 'hits all; all Great or better stuns them';
     if (skill.stun) return 'all Great or better stuns';
+    if (skill.overload) return 'one enemy; every Spark left adds +' + Math.round(skill.overload * 100) + '%';
     if (skill.poison) return (skill.target === 'all' ? 'hits all' : 'hits one') + '; dust hurts for 3 turns';
     if (skill.weaken) return 'hits all; their next attack -' + Math.round(skill.weaken * 100) + '%';
     if (skill.gale) return 'hits all; every enemy is weak to it';
@@ -813,6 +814,7 @@
       else if (e.type === 'damage') { anim(e.id).flash = nowMs; floater(pos.x, pos.y - 60, '-' + e.amount + (e.grade === 'poison' ? ' dust' : ''), '#c7a6ff'); }
       else if (e.type === 'ko') anim(e.id).ko = nowMs;
       else if (e.type === 'phase') { floater(pos.x, pos.y - 110, 'PHASE 2!', '#ff6b6b'); game.phaseShift = e.id; }
+      else if (e.type === 'overload') floater(pos.x, pos.y - 120, 'Overload: +' + e.amount + ' Spark' + (e.amount === 1 ? '' : 's') + ' poured in', SPARK_COLOR);
       else if (e.type === 'poison') floater(pos.x, pos.y - 120, 'Dusted: ' + e.amount + ' x' + e.turns + ' turns', '#c7a6ff');
       else if (e.type === 'regen') floater(pos.x, pos.y - 120, 'Healing ' + e.amount + ' x' + e.turns + ' turns', '#7ee081');
       else if (e.type === 'weaken') floater(pos.x, pos.y - 120, 'Rattled: -' + e.amount + '%', '#ffb347');

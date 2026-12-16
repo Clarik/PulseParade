@@ -87,7 +87,8 @@
   // (enemies hit this much softer next attack, if half the notes land), gale
   // (every enemy counts as weak to it), regen (heals again at the start of
   // this many turns), poison (each enemy hit loses about this much HP at
-  // the start of each of its next 3 turns).
+  // the start of each of its next 3 turns), overload (spends every Spark
+  // left after the cost; each adds this much power).
   function S(name, kind, target, power, cost, pattern, extra) {
     var sk = { name: name, kind: kind, target: target, power: power, cost: cost, gain: cost <= 1 ? 2 : 0, pattern: P(pattern) };
     for (var k in extra || {}) sk[k] = extra[k];
@@ -187,7 +188,17 @@
       ult: S('Lullaby Swarm', 'hit', 'all', 6, 4, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.5R', { poison: 12 })
     }
   };
-  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth'];
+  HEROES.slug = {
+    name: 'Static Slug', role: 'Charger', maxHp: 120, color: '#8fae5a', element: 'boom', creature: true,
+    blurb: 'Builds Sparks fast; the ult pours every Spark left into one shock.',
+    skills: {
+      basic: S('Crackle', 'hit', 'one', 9, 0, '0.5L 1.5R 2.5L 3.5R'),
+      skill1: S('Static Build', 'hit', 'one', 4, 1, '0L 0.5R 1L 1.5R 2L 2.5R', { gain: 3 }),
+      skill2: S('Jolt', 'hit', 'all', 5, 2, '0.5L 1R 1.5L 2R 2.5L 3R'),
+      ult: S('Overload', 'hit', 'one', 9, 4, '0.5L 1R 1.5L 2R 2.5L 3R 3.5L', { overload: 0.5 })
+    }
+  };
+  var ROSTER = ['kettle', 'reed', 'chime', 'brio', 'tamba', 'mira', 'aria', 'baton', 'moth', 'slug'];
   var DEFAULT_PARTY = ['kettle', 'reed', 'chime'];
   var PARTY_SIZE = 3;
   var ENCORE_NEEDS = 0.5; // Da Capo works if at least half its notes land
@@ -310,11 +321,12 @@
     return grades.filter(function (g) { return g !== 'miss'; }).length / grades.length;
   }
 
-  // Sparks earned by a skill that can earn up to `gain`.
+  // Sparks earned by a skill that can earn up to `gain`. A skill that earns
+  // 3 gets one each at 25%, 50% and 75%.
   function sparksEarned(gain, grades) {
     var share = landedShare(grades);
     var n = 0;
-    SPARK_STEPS.forEach(function (step) { if (share >= step - 1e-9) n++; });
+    (gain > SPARK_STEPS.length ? [0.25, 0.5, 0.75] : SPARK_STEPS).forEach(function (step) { if (share >= step - 1e-9) n++; });
     return Math.min(gain, n);
   }
 
@@ -480,13 +492,19 @@
       if (!allyId) return null;
     }
     state.sparks -= skill.cost;
+    var power = skill.power, overloaded = 0;
+    if (skill.overload) {
+      overloaded = state.sparks;
+      state.sparks = 0;
+      power = Math.round(power * (1 + skill.overload * overloaded));
+    }
     state.streak = 0;
     findHero(state, heroId).acted = true;
     return skill.pattern.map(function (p) {
       return {
         beat: p.beat, lane: p.lane, hold: p.hold, kind: skill.kind, actor: heroId, skill: skillKey,
         target: skill.target, targetUid: targetUid, allyId: skill.target === 'ally' ? allyId : null,
-        power: skill.power, ramp: skill.ramp || 0, stun: skill.stun || null,
+        power: power, overloaded: overloaded, ramp: skill.ramp || 0, stun: skill.stun || null,
         revive: !!skill.revive, reflect: !!skill.reflect, gale: !!skill.gale, poison: skill.poison || 0
       };
     });
@@ -512,6 +530,8 @@
       state.sparks += earned;
       events.push({ type: 'sparks', side: 'hero', id: first.actor, amount: earned });
     }
+
+    if (first.overloaded) events.push({ type: 'overload', side: 'hero', id: first.actor, amount: first.overloaded });
 
     if (first.kind === 'hit' && actor) actor.buff = 0; // the cue is used up
 
