@@ -9,9 +9,13 @@ test('a skilled player (mostly Perfect/Great) always wins', function () {
   assert.equal(S.winRate(S.PROFILES.skilled), 1);
 });
 
-test('only landing Good hits is a real struggle', function () {
-  var r = S.winRate(S.PROFILES.good);
-  assert.ok(r > 0.1 && r < 0.7, 'all-Good win rate ' + r);
+test('Good hits earn no Sparks, so only landing Good loses', function () {
+  assert.ok(S.winRate(S.PROFILES.good) < 0.1);
+});
+
+test('landing about a third Great or better is a real struggle', function () {
+  var r = S.winRate(S.PROFILES.middling);
+  assert.ok(r > 0.1 && r < 0.7, 'middling win rate ' + r);
 });
 
 test('missing half the notes loses', function () {

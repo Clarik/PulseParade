@@ -618,7 +618,7 @@
     var sk = C.HEROES[game.heroId].skills[key];
     if (game.allyPick && game.allyPick.key === key) { confirmAlly(); return; }
     if (s.sparks < sk.cost) {
-      showBanner('Not enough Sparks', 'Basic and Skill 1 earn Sparks when most notes land');
+      showBanner('Not enough Sparks', 'Basic and Skill 1 earn Sparks for Great and Perfect hits');
       return;
     }
     if (!C.canUse(s, game.heroId, key)) return;

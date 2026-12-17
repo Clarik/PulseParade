@@ -195,7 +195,7 @@
     name: 'Static Slug', role: 'Charger', maxHp: 130, color: '#8fae5a', element: 'boom', creature: true,
     blurb: 'Builds Sparks fast; the ult pours every Spark left into one shock.',
     skills: {
-      basic: S('Crackle', 'hit', 'one', 9, 0, '0.5L 1.5R 2.5L 3.5R'),
+      basic: S('Crackle', 'hit', 'one', 10, 0, '0.5L 1.5R 2.5L 3.5R'),
       skill1: S('Static Build', 'hit', 'one', 4, 1, '0L 0.5R 1L 1.5R 2L 2.5R', { gain: 3 }),
       skill2: S('Jolt', 'hit', 'all', 5, 2, '0.5L 1R 1.5L 2R 2.5L 3R'),
       ult: S('Overload', 'hit', 'one', 9, 4, '0.5L 1R 1.5L 2R 2.5L 3R 3.5L', { overload: 0.5 })
@@ -256,7 +256,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1250, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1150, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -390,10 +390,16 @@
     return grades.filter(function (g) { return g !== 'miss'; }).length / grades.length;
   }
 
-  // Sparks earned by a skill that can earn up to `gain`. A skill that earns
-  // 3 gets one each at 25%, 50% and 75%.
+  // Share of notes hit Great or Perfect: only those earn Sparks.
+  function sharpShare(grades) {
+    if (!grades.length) return 0;
+    return grades.filter(function (g) { return g === 'great' || g === 'perfect'; }).length / grades.length;
+  }
+
+  // Sparks earned by a skill that can earn up to `gain`, counting only Great
+  // and Perfect notes. A skill that earns 3 gets one each at 25%, 50% and 75%.
   function sparksEarned(gain, grades) {
-    var share = landedShare(grades);
+    var share = sharpShare(grades);
     var n = 0;
     (gain > SPARK_STEPS.length ? [0.25, 0.5, 0.75] : SPARK_STEPS).forEach(function (step) { if (share >= step - 1e-9) n++; });
     return Math.min(gain, n);
@@ -918,7 +924,10 @@
     });
     Object.keys(byFoe).forEach(function (k) {
       var list = byFoe[k];
-      var through = list.map(function (n) { return n.foeGrade === 'good' || n.foeGrade === 'miss' || !n.foeGrade ? 'good' : 'miss'; });
+      // Mirrors the band's rule: a foe's note counts as its Great when your
+      // block was only Good or missed, and as a miss when you blocked it Great
+      // or Perfect.
+      var through = list.map(function (n) { return n.foeGrade === 'good' || n.foeGrade === 'miss' || !n.foeGrade ? 'great' : 'miss'; });
       var earned = Math.min(sparksEarned(list[0].gain, through), SPARK_MAX - state.foeSparks);
       if (earned > 0) {
         state.foeSparks += earned;

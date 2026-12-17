@@ -124,6 +124,8 @@ var PROFILES = {
   skilled: { perfect: 0.45, great: 0.35, good: 0.15, miss: 0.05 },
   mixed: { perfect: 0.25, great: 0.35, good: 0.3, miss: 0.1 },
   good: { good: 1 },
+  // About 35% Great or better: earns some Sparks, not many.
+  middling: { perfect: 0.1, great: 0.25, good: 0.55, miss: 0.1 },
   sloppy: { perfect: 0.1, great: 0.2, good: 0.35, miss: 0.35 },
   bad: { perfect: 0.05, great: 0.15, good: 0.3, miss: 0.5 }
 };

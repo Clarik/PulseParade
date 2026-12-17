@@ -101,8 +101,10 @@ test('newGame builds three heroes, the first wave and starting Sparks', function
   assert.equal(s.sparks, C.SPARK_START);
 });
 
-test('Sparks earned: 1 at 25% of notes landed, 2 at 75%', function () {
-  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'good' : 'miss'); return a; }
+test('Sparks earned: 1 at 25% of notes hit Great or better, 2 at 75%; Good hits earn none', function () {
+  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'great' : 'miss'); return a; }
+  assert.equal(C.sparksEarned(2, ['good', 'good', 'good', 'good']), 0);
+  assert.equal(C.sparksEarned(2, ['perfect', 'good', 'good', 'good']), 1);
   assert.deepEqual([0, 1, 2, 3, 4].map(function (h) { return C.sparksEarned(2, g(h, 4)); }), [0, 1, 1, 2, 2]);
   assert.deepEqual([1, 2, 3, 4].map(function (h) { return C.sparksEarned(2, g(h, 5)); }), [0, 1, 1, 2]);
   assert.equal(C.sparksEarned(0, g(4, 4)), 0);
@@ -373,7 +375,7 @@ test('Lullaby Swarm dusts every enemy, and dust can finish one off', function ()
 });
 
 test('Static Slug: Static Build earns up to 3 Sparks, Overload pours in every Spark left', function () {
-  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'good' : 'miss'); return a; }
+  function g(hits, n) { var a = []; for (var i = 0; i < n; i++) a.push(i < hits ? 'perfect' : 'miss'); return a; }
   assert.deepEqual([1, 2, 3, 4].map(function (h) { return C.sparksEarned(3, g(h, 4)); }), [1, 2, 3, 3]);
   var s = C.newGame(1, ['slug', 'kettle', 'chime']);
   var notes = C.beginHeroAction(s, 'slug', 'skill1', s.enemies[0].uid);

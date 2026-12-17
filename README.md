@@ -58,7 +58,8 @@ for mouse and touch.
    - Miss: nothing, and your combo resets
    - Combo adds +3% per note in a row, up to +30%.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
-   Skill 1 earn 1 Spark when at least 25% of their notes land and 2 at 75%.
+   Skill 1 earn 1 Spark when at least 25% of their notes are Great or Perfect
+   and 2 at 75%. Good hits do damage but earn no Sparks.
    Skill 1 costs 1, Skill 2 costs 2, the Ultimate 4.
 4. **Elements.** Every hero and enemy is Boom, Twang or Breeze.
    Boom beats Twang, Twang beats Breeze, Breeze beats Boom. A strong hit does
@@ -123,8 +124,9 @@ red tag over its first note tells you what is coming:
 | **Lady Lull** (boss) | starts Twang, shifts after every attack | Feint: real hits mixed with fakes |
 
 Foes also play their W, E and R. They share their own Sparks (start 2, up
-to 6, shown top right as FOE SPARKS) and earn them the way you do, from Q
-and W notes that get through your block (Good blocks and misses). A foe
+to 6, shown top right as FOE SPARKS) and earn them from Q and W notes
+that get through your block: a Good block or a miss counts as the foe's
+Great hit, a Great or Perfect block earns it nothing. A foe
 plays its ultimate when it can afford it, and often W or E. Their attacks
 are notes to block; a missed note of a stunning, rattling or dusting move
 stuns that hero (it sits out your next turn), weakens its next hit, or
