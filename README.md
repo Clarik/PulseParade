@@ -1,7 +1,7 @@
 # Pulse Parade
 
 A rhythm battle game that runs in the browser. The Hush has stolen the
-festival's music; lead a three-piece parade band through five waves and win
+festival's music; lead a three-piece parade band through six waves and win
 it back. Every attack and every block is a short beat pattern: the closer you
 land on the beat, the harder you hit and the less you get hurt.
 
@@ -12,11 +12,11 @@ Works with a keyboard, a mouse or a touch screen. Sound on.
 
 The title screen has two ways to play:
 
-- **Campaign**: pick 3 of the 8 heroes (click or keys 1-8), then March!
-  through five waves to the boss.
+- **Campaign**: pick 3 of the 12 heroes (click, or keys 1-9, 0, - and =),
+  then March! through five waves and the boss.
 - **Custom battle**: pick your band, then pick 1 to 3 opponents from any of
-  the five enemies (one boss at most). Each card shows the enemy's element
-  and attack style. **Random** picks a lineup for you. It is one fight;
+  the 12 characters or the boss (one boss at most). Each card shows the
+  foe's element and attack style. **Random** picks a lineup for you. It is one fight;
   afterwards **Rematch** plays it again and **Change teams** goes back to the
   band pick. Your last band and lineup are remembered.
 
@@ -26,8 +26,8 @@ The title screen has two ways to play:
 | --- | --- |
 | **F** (or D) | Left lane note (orange). Keep holding for long notes |
 | **J** (or K) | Right lane note (blue). Keep holding for long notes |
-| **1-8** | Pick heroes on the band select screen |
-| **1-5** | Add opponents on the custom battle screen (**Backspace** removes the last, **R** random) |
+| **1-9, 0, -, =** | Pick heroes on the band select screen (the key is on each card) |
+| **1-9, 0, -, =, B** | Add opponents on the custom battle screen: the same key as on the band select, **B** for the boss (**Backspace** removes the last, **R** random) |
 | **1 2 3** | Pick the hero in that place |
 | **Q** | Basic (free, earns up to 2 Sparks) |
 | **W** | Skill 1 (1 Spark, earns up to 2) |
@@ -65,7 +65,7 @@ for mouse and touch.
    x1.5 damage ("Strong!"), a weak one x0.75 ("Weak"), and it works the same
    way when enemies hit you. The target line in the menu tells you which.
 5. **Enemy turn.** Red-ringed notes are enemy attacks; the letter on each is
-   the hero it is aimed at. Hit them on the beat to block: Perfect blocks
+   the hero it is aimed at, and a star means it hits the whole band. Hit them on the beat to block: Perfect blocks
    everything, Great lets 25% through, Good 60%, a miss all of it.
 6. Clear a wave and the band rests: everyone heals 30% and fallen heroes get
    back up. Lose, and you can retry the same wave.
@@ -78,37 +78,62 @@ for mouse and touch.
 - **Fake**: grey, dashed and crossed out. Don't press it. Leaving it alone
   dodges; pressing it hits you as hard as a missed block.
 
-### The band (pick 3)
+### The band (pick 3 of 12)
 
 | Hero | Element | Q Basic | W Skill 1 (1) | E Skill 2 (2) | R Ultimate (4) |
 | --- | --- | --- | --- | --- | --- |
-| **Kettle**, drummer | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, and if half the notes land every enemy's next attack is 40% softer |
-| **Reed**, piper | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, and every enemy takes it as Strong |
-| **Chime**, bell keeper | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, then more healing at the start of your next two turns |
-| **Brio**, fiddler | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +25% power per hit in a row | Grand Cadenza: +35% per hit in a row |
-| **Tamba**, tambourinist | Boom | Jingle: one enemy | Jangle Guard: small shields | Shake Shield: shields soak hits until your next turn | Mirror Shake: shields that hit the attacker back |
-| **Mira**, horn player | Breeze | Blare: one enemy | Fanfare: all enemies | Stagger Blast: all Great or better stuns one enemy | Sonic Boom: all enemies, all Great or better stuns them all |
-| **Aria**, singer | Breeze | Hum: one enemy | Soft Verse: heal one bandmate | Mending Song: big heal on one bandmate | Curtain Call: heal one bandmate, or bring a fallen one back |
-| **Baton**, conductor | Twang | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
+| **Kettle**, drummer, 120 HP | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, and if half the notes land every enemy's next attack is 40% softer |
+| **Reed**, piper, 95 HP | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, and every enemy takes it as Strong |
+| **Chime**, bell keeper, 100 HP | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, then more healing at the start of your next two turns |
+| **Brio**, fiddler, 105 HP | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +25% power per hit in a row | Grand Cadenza: +35% per hit in a row |
+| **Tamba**, tambourinist, 125 HP | Boom | Jingle: one enemy | Jangle Guard: small shields | Shake Shield: shields soak hits until your next turn | Mirror Shake: shields that hit the attacker back |
+| **Mira**, horn player, 110 HP | Breeze | Blare: one enemy | Fanfare: all enemies | Stagger Blast: all Great or better stuns one enemy | Sonic Boom: all enemies, all Great or better stuns them all |
+| **Aria**, singer, 100 HP | Breeze | Hum: one enemy | Soft Verse: heal one bandmate | Mending Song: big heal on one bandmate | Curtain Call: heal one bandmate, or bring a fallen one back |
+| **Baton**, conductor, 115 HP | Twang | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
+| **Mumblemoth**, duster, 105 HP | Breeze | Flutter: one enemy | Itchy Dust: one enemy, and sleepy dust that hurts it for 3 turns | Dust Cloud: all enemies, a little dust each | Lullaby Swarm: all enemies, heavy dust |
+| **Static Slug**, charger, 130 HP | Boom | Crackle: off-beat hits | Static Build: weak hits that earn up to 3 Sparks | Jolt: all enemies | Overload: one enemy, +50% power for every Spark left after paying, and spends them all |
+| **Tremble Wisp**, flurry, 100 HP | Twang | Shiver: nine quick notes | Cold Flicker: all enemies | Rattle Run: one enemy, long run | Shatter: one enemy, +5% per note of your combo (up to 30) |
+| **Mute Golem**, wall, 150 HP | Boom | Slam: hold, then a heavy hit | Pebble Toss: one enemy | Quake Step: all enemies | Stone Wall: until your next turn every enemy attack aims at the Golem and does half damage (half the notes must land) |
 
 A stunned enemy can't be stunned again until it has attacked once. Heals and
 cues can't pick a fallen bandmate; only Aria's ultimate brings one back.
-Every hero's ultimate does something no other ultimate does.
+Every hero's ultimate does something no other ultimate does. Sleepy dust
+on a foe ticks at the start of the enemy turn, and on a hero at the start of
+your turn; a stronger dose replaces a weaker one.
 
-### The Hush
+### The foes
 
-Each enemy attacks with its own rhythm, and a red tag over its first note
-tells you what is coming:
+All 12 characters can be fought too. Each has its own attack rhythm, and a
+red tag over its first note tells you what is coming:
 
-| Enemy | Element | Attack |
+| Foe | Element | Signature attack (its Q) |
 | --- | --- | --- |
 | **Mumblemoth** | Breeze | Flutter: two quick taps in one lane |
 | **Static Slug** | Boom | Crackle: two hits between the beats |
 | **Tremble Wisp** | Twang | Shiver: three hits inside one beat |
 | **Mute Golem** | Boom | Slam: one long hold, very heavy |
+| **Kettle** | Boom | Drum Roll: speeds up |
+| **Reed** | Breeze | Swirl: left, right, left, right |
+| **Chime** | Twang | Ding-Dong: a fake, then the real one |
+| **Brio** | Twang | Long Bow: two holds |
+| **Tamba** | Boom | Shake: off the grid |
+| **Mira** | Breeze | Blare: one, then two late |
+| **Aria** | Breeze | Trill: quick swaps |
+| **Baton** | Twang | Count-In: skip two, hit two |
 | **Lady Lull** (boss) | starts Twang, shifts after every attack | Feint: real hits mixed with fakes |
 
-The music speeds up every wave (100 to 124 BPM).
+Foes also play their W, E and R. They share their own Sparks (start 2, up
+to 6, shown top right as FOE SPARKS) and earn them the way you do, from Q
+and W notes that get through your block (Good blocks and misses). A foe
+plays its ultimate when it can afford it, and often W or E. Their attacks
+are notes to block; a missed note of a stunning, rattling or dusting move
+stuns that hero (it sits out your next turn), weakens its next hit, or
+dusts it. Heals, shields, Stone Wall, cues and Da Capo take effect at once.
+Band members have 1.8 times their HP when they fight as foes.
+
+The campaign: moths, slugs, wisps and a golem in the first four waves, then
+three rival players (Kettle, Chime and Mira) won over by the Hush, then the
+boss. The music speeds up every wave (100 to 124 BPM).
 
 **Lady Lull** fights alone in the last wave, in two phases. When her health
 falls to half, a "phase 2" banner shows, the music jumps 12 BPM faster and
@@ -146,7 +171,7 @@ npm test
 
 Covers timing grades, damage math, blocking, the music scheduler (with a fake
 audio clock), a headless run of the whole game from title to victory, and a
-balance check that a skilled player wins with every one of the 56 possible
+balance check that a skilled player wins with every one of the 220 possible
 bands while a player who misses half the notes loses, and beats any single
 foe in a custom battle. `node tests/sim.js`
 prints win rates per play style.
