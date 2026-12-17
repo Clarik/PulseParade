@@ -18,7 +18,7 @@
   'use strict';
 
   // Half-widths of each timing window, in seconds.
-  var WINDOWS = { perfect: 0.045, great: 0.09, good: 0.14 };
+  var WINDOWS = { perfect: 0.03, great: 0.065, good: 0.11 };
   var GRADES = ['perfect', 'great', 'good', 'miss'];
 
   // Grade a single press by how far it was from the note (dt = press - note).

@@ -71,12 +71,12 @@ test('late presses grade lower, and the offset setting corrects them', function 
   h.api.actions.start();
   h.sandbox.__frame();
   h.key('q');
-  var notes = h.playPhrase(0.07); // 70 ms late
+  var notes = h.playPhrase(0.05); // 50 ms late
   notes.forEach(function (n) { assert.equal(n.grade, 'great'); });
-  h.api.settings.offsetMs = 70;
+  h.api.settings.offsetMs = 50;
   if (h.game.mode !== 'choose') h.wait(0.5);
   h.key('q');
-  notes = h.playPhrase(0.07);
+  notes = h.playPhrase(0.05);
   notes.forEach(function (n) { assert.equal(n.grade, 'perfect'); });
 });
 

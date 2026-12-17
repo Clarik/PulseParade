@@ -5,16 +5,16 @@ var R = require('../js/rhythm.js');
 
 test('grade: windows map to Perfect / Great / Good', function () {
   assert.equal(R.grade(0), 'perfect');
-  assert.equal(R.grade(0.045), 'perfect');
-  assert.equal(R.grade(-0.045), 'perfect');
-  assert.equal(R.grade(0.046), 'great');
-  assert.equal(R.grade(-0.09), 'great');
-  assert.equal(R.grade(0.1), 'good');
-  assert.equal(R.grade(-0.14), 'good');
+  assert.equal(R.grade(0.03), 'perfect');
+  assert.equal(R.grade(-0.03), 'perfect');
+  assert.equal(R.grade(0.031), 'great');
+  assert.equal(R.grade(-0.065), 'great');
+  assert.equal(R.grade(0.066), 'good');
+  assert.equal(R.grade(-0.11), 'good');
 });
 
 test('grade: outside the Good window is null', function () {
-  assert.equal(R.grade(0.141), null);
+  assert.equal(R.grade(0.111), null);
   assert.equal(R.grade(-0.5), null);
 });
 

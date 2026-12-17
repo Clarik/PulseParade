@@ -52,9 +52,9 @@ for mouse and touch.
 1. **Your turn.** Each hero acts once. Pick a hero, a move and a target.
 2. **Play the phrase.** Notes scroll in from the right. Hit each one as it
    crosses the ring on the left, in time with the music.
-   - Perfect (within 45 ms): 150% damage
-   - Great (within 90 ms): 120%
-   - Good (within 140 ms): 80%
+   - Perfect (within 30 ms): 150% damage
+   - Great (within 65 ms): 120%
+   - Good (within 110 ms): 80%
    - Miss: nothing, and your combo resets
    - Combo adds +3% per note in a row, up to +30%.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
