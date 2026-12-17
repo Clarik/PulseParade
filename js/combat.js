@@ -192,7 +192,7 @@
     }
   };
   HEROES.slug = {
-    name: 'Static Slug', role: 'Charger', maxHp: 120, color: '#8fae5a', element: 'boom', creature: true,
+    name: 'Static Slug', role: 'Charger', maxHp: 130, color: '#8fae5a', element: 'boom', creature: true,
     blurb: 'Builds Sparks fast; the ult pours every Spark left into one shock.',
     skills: {
       basic: S('Crackle', 'hit', 'one', 9, 0, '0.5L 1.5R 2.5L 3.5R'),
@@ -228,6 +228,14 @@
   var POISON_TURNS = 3;
   var BURST_CAP = 30; // combo notes a burst can cash in
 
+  // Foes with a hero kit pick Q/W/E/R from a Spark pool of their own (start
+  // 2, max 6). A foe move deals its signature attack's damage times this.
+  var FOE_SCALE = { basic: 1, skill1: 0.9, skill2: 1.3, ult: 1.7 };
+  var FOE_SPREAD = 0.45;   // a foe move that hits the whole band: per hero
+  var FOE_SUPPORT = 1;     // a foe heal or shield: power per note of its pattern
+  var FOE_BUFF = 0.4;      // a foe cue: the next attack of a teammate +40%
+  var FOE_BURST = 1.5;     // a foe combo burst: flat x1.5
+
   // Each enemy attacks with its own rhythm. `attack.tag` is the tell shown
   // before the notes arrive. Lanes may be mirrored at random.
   var ENEMIES = {
@@ -248,7 +256,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1300, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1200, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -260,6 +268,38 @@
     }
   };
   var PHASE_TWO = 2;
+
+  // Band members can be fought too. As a foe each one has more HP and a
+  // signature attack of its own (its Q); W, E and R are its hero skills,
+  // played against you as attacks you block, or cast on its side.
+  var FOE_SIGNATURES = {
+    kettle: { name: 'Drum Roll', tag: 'ROLL: speeds up', pattern: '0L 1L 1.5L 1.75L 2R' },
+    reed: { name: 'Swirl', tag: 'SWIRL: left, right, left, right', pattern: '0L 0.5R 1L 1.5R' },
+    chime: { name: 'Ding-Dong', tag: 'DING-DONG: a fake, then the real one', pattern: '0Lx 0.5L 1Rx 1.5R' },
+    brio: { name: 'Long Bow', tag: 'LONG BOW: two holds', pattern: '0L:1 1.5R:1' },
+    tamba: { name: 'Shake', tag: 'SHAKE: off the grid', pattern: '0L 0.75R 1.5L 2.25R' },
+    mira: { name: 'Blare', tag: 'BLARE: one, then two late', pattern: '0R 1.5L 1.75L' },
+    aria: { name: 'Trill', tag: 'TRILL: quick swaps', pattern: '0L 0.25R 0.5L 0.75R' },
+    baton: { name: 'Count-In', tag: 'COUNT-IN: skip two, hit two', pattern: '0Lx 1Lx 2R 2.5R' }
+  };
+  var FOE_HP = 1.5;      // a band member as a foe has this much more HP
+  var FOE_PER_TURN = 30; // and its signature attack deals about this much in all
+
+  function realNotes(pattern) {
+    return pattern.filter(function (p) { return !p.decoy; }).length;
+  }
+
+  Object.keys(FOE_SIGNATURES).forEach(function (id) {
+    var h = HEROES[id], sig = FOE_SIGNATURES[id];
+    var pattern = P(sig.pattern);
+    ENEMIES[id] = {
+      name: h.name, maxHp: Math.round(h.maxHp * FOE_HP), damage: Math.round(FOE_PER_TURN / realNotes(pattern)),
+      color: h.color, element: h.element, size: 1, hero: true,
+      attack: { name: sig.name, tag: sig.tag, pattern: pattern }
+    };
+  });
+  // Every foe who is also a hero fights with its hero kit.
+  Object.keys(ENEMIES).forEach(function (id) { if (HEROES[id]) ENEMIES[id].kit = true; });
 
   var WAVES = [
     { bpm: 100, enemies: ['moth', 'moth'] },
@@ -365,12 +405,13 @@
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null, taunt: 0 };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null, taunt: 0, weak: 0, poison: null, stunned: false, stunImmune: false };
   }
 
   function makeEnemy(type, index) {
     var d = ENEMIES[type];
-    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element, weak: 0, poison: null };
+    return { uid: type + index, type: type, name: d.name, hp: d.maxHp, maxHp: d.maxHp, stunned: false, element: d.element, weak: 0, poison: null,
+      shield: 0, reflect: false, buff: 0, regen: null, taunt: 0 };
   }
 
   function validParty(party) {
@@ -392,6 +433,8 @@
       heroes: (validParty(party) ? party : DEFAULT_PARTY).map(makeHero),
       enemies: [],
       sparks: SPARK_START,
+      foeSparks: SPARK_START,
+      casts: [], // foe moves cast with no notes (heals, shields...), as events
       combo: 0,
       bestCombo: 0,
       streak: 0, // hits in a row within the current phrase (for ramp skills)
@@ -405,6 +448,7 @@
   function startWave(state, index) {
     state.wave = index;
     state.enemies = state.waves[index].enemies.map(makeEnemy);
+    state.foeSparks = SPARK_START;
     startPlayerTurn(state);
   }
 
@@ -434,6 +478,20 @@
     settleShifts(state);
     state.heroes.forEach(function (h) {
       h.acted = false; h.shield = 0; h.reflect = false; h.taunt = 0;
+      if (h.stunned && alive(h)) {
+        // Stunned by a foe: sits this turn out, and can't be stunned again
+        // until it has played.
+        h.acted = true; h.stunned = false; h.stunImmune = true;
+        events.push({ type: 'skip', side: 'hero', id: h.id });
+      } else h.stunImmune = false;
+      if (h.poison && alive(h)) {
+        var hurt = Math.min(h.hp, h.poison.amount);
+        h.hp -= hurt;
+        events.push({ type: 'damage', side: 'hero', id: h.id, amount: hurt, grade: 'poison' });
+        h.poison.turns -= 1;
+        if (h.poison.turns <= 0) h.poison = null;
+        if (h.hp <= 0) knockOut(h, events);
+      }
       if (!h.regen) return;
       if (alive(h)) {
         var amt = Math.min(h.maxHp - h.hp, h.regen.amount);
@@ -558,7 +616,7 @@
 
     if (first.overloaded) events.push({ type: 'overload', side: 'hero', id: first.actor, amount: first.overloaded });
 
-    if (first.kind === 'hit' && actor) actor.buff = 0; // the cue is used up
+    if (first.kind === 'hit' && actor) { actor.buff = 0; actor.weak = 0; } // the cue and the rattle are used up
 
     if (first.kind === 'buff') {
       var ally = findHero(state, first.allyId);
@@ -647,40 +705,64 @@
   // events (damage, and a KO if the poison finishes one off).
   function beginEnemyTurn(state) {
     var events = [];
+    state.enemies.forEach(function (e) { e.shield = 0; e.reflect = false; e.taunt = 0; });
     livingEnemies(state).forEach(function (e) {
-      if (!e.poison) return;
-      damageEnemy(e, e.poison.amount, 'poison', null, events);
-      e.poison.turns -= 1;
-      if (e.poison.turns <= 0 || !alive(e)) e.poison = null;
+      if (e.poison) {
+        damageEnemy(e, e.poison.amount, 'poison', null, events);
+        e.poison.turns -= 1;
+        if (e.poison.turns <= 0 || !alive(e)) e.poison = null;
+      }
+      if (e.regen && alive(e)) {
+        var amt = Math.min(e.maxHp - e.hp, e.regen.amount);
+        e.hp += amt;
+        events.push({ type: 'heal', side: 'enemy', id: e.uid, amount: amt, regen: true });
+        e.regen.turns -= 1;
+        if (e.regen.turns <= 0) e.regen = null;
+      }
     });
     return events;
   }
 
-  // Enemy turn: each living enemy plays its own attack pattern against one
-  // hero, one after another. Stunned enemies skip their turn and recover,
-  // and can't be stunned again until they have attacked once.
-  // The first note of each enemy carries `tag`, the tell shown on screen.
+  // Enemy turn: each living enemy acts in turn. A plain enemy plays its
+  // attack pattern against one hero. A foe with a hero kit picks Q/W/E/R
+  // (see foeMove): attacks become notes to block, support moves are cast at
+  // once and listed in state.casts as events. Stunned enemies skip their
+  // turn and recover, and can't be stunned again until they have attacked.
+  // The first note of each attack carries `tag`, the tell shown on screen.
   function buildEnemyPhrase(state) {
     var notes = [];
     var cursor = 0;
-    livingEnemies(state).forEach(function (e) {
-      if (e.stunned) { e.stunned = false; e.stunImmune = true; return; }
-      e.stunImmune = false;
+    var acted = [];
+    var encore = null; // the foe who called Da Capo
+    state.casts = [];
+    function attackWith(e, key) {
       var d = ENEMIES[e.type];
-      var attack = attackOf(e);
-      var raw = Math.round(d.damage * (1 - (e.weak || 0)));
+      var move = key ? foeMove(state, e, key) : { attack: attackOf(e), raw: d.damage };
+      if (move.cast) { if (move.encore) encore = e; return; }
+      var attack = move.attack;
+      var raw = Math.round(move.raw * (1 - (e.weak || 0)) * (1 + (e.buff || 0)));
       e.weak = 0; // the rattle wears off once it has attacked
+      e.buff = 0; // and so does a cue
       var heroes = livingHeroes(state);
       var target = heroes[Math.floor(state.rng() * heroes.length)];
       var wall = heroes.filter(function (h) { return h.taunt > 0; })[0];
       if (wall) target = wall;
       var mirror = state.rng() < 0.5;
-      var end = 0;
+      var real = realNotes(attack.pattern);
+      var end = 0, k = 0;
       attack.pattern.forEach(function (p, i) {
         var lane = mirror ? (p.lane === 'L' ? 'R' : 'L') : p.lane;
+        // A ramp makes later hits heavier (same total).
+        var r = raw;
+        if (move.ramp && !p.decoy) {
+          r = Math.round(raw * (1 + move.ramp * k) / (1 + move.ramp * (real - 1) / 2));
+          k++;
+        }
         notes.push({
           beat: cursor + p.beat, lane: lane, hold: p.hold, decoy: !!p.decoy, kind: 'block',
-          attacker: e.uid, heroId: target ? target.id : null, raw: raw,
+          attacker: e.uid, heroId: move.spread ? null : (target ? target.id : null), raw: r,
+          spread: !!move.spread, status: move.status || null, gale: !!move.gale,
+          move: key || 'basic', gain: move.gain || 0,
           tag: i === 0 ? attack.tag : null
         });
         end = Math.max(end, p.beat + (p.hold || 0));
@@ -688,8 +770,157 @@
       cursor += Math.ceil(end) + 1;
       // A shifting boss changes element after each attack (shown on screen).
       if (d.shifts) e.nextElement = nextElement(e.element);
+    }
+    livingEnemies(state).forEach(function (e) {
+      if (e.stunned) { e.stunned = false; e.stunImmune = true; return; }
+      e.stunImmune = false;
+      attackWith(e, ENEMIES[e.type].kit ? chooseFoeMove(state, e) : null);
+      acted.push(e);
     });
+    // A foe's Da Capo: every teammate who already attacked plays its Q again.
+    if (encore) {
+      acted.forEach(function (e) {
+        if (e === encore || !alive(e)) return;
+        state.casts.push({ type: 'encore', side: 'enemy', id: e.uid });
+        attackWith(e, ENEMIES[e.type].kit ? 'basic' : null);
+      });
+    }
     return notes;
+  }
+
+  // Which move a foe with a kit plays: its ult when it can, often Skill 2 or
+  // Skill 1 when it has the Sparks and the move would help, else Q.
+  function chooseFoeMove(state, e) {
+    var kit = HEROES[e.type].skills;
+    var order = [['ult', 1], ['skill2', 0.6], ['skill1', 0.5]];
+    for (var i = 0; i < order.length; i++) {
+      var key = order[i][0], sk = kit[key];
+      if (sk.cost > state.foeSparks || !foeMoveHelps(state, e, sk)) continue;
+      if (state.rng() < order[i][1]) return key;
+    }
+    return 'basic';
+  }
+
+  function foeMoveHelps(state, e, sk) {
+    var team = livingEnemies(state);
+    var others = team.filter(function (x) { return x !== e; });
+    if (sk.kind === 'heal') {
+      if (sk.revive && state.enemies.some(function (x) { return !alive(x) && ENEMIES[x.type] && !ENEMIES[x.type].boss; })) return true;
+      return team.some(function (x) { return x.hp < x.maxHp * 0.6; });
+    }
+    if (sk.kind === 'buff' || sk.kind === 'encore') return others.length > 0;
+    if (sk.kind === 'taunt') return others.length > 0 && e.hp > e.maxHp * 0.5;
+    return true;
+  }
+
+  // Play one kit move as a foe. Spends the foe Sparks. Returns either an
+  // attack ({attack, raw, spread, status, ramp, gale, gain}) or {cast:true}
+  // for a move that takes effect at once (its events go in state.casts).
+  function foeMove(state, e, key) {
+    var d = ENEMIES[e.type];
+    var sk = HEROES[e.type].skills[key];
+    state.foeSparks -= sk.cost;
+    var casts = state.casts;
+    if (key === 'basic') return { attack: d.attack, raw: d.damage, gain: sk.gain };
+    var n = sk.pattern.length;
+    var team = livingEnemies(state);
+    if (sk.kind === 'heal') {
+      var amount = Math.round(sk.power * n * FOE_SUPPORT);
+      var who;
+      if (sk.target === 'ally') {
+        var down = sk.revive ? state.enemies.filter(function (x) { return !alive(x) && !ENEMIES[x.type].boss; })[0] : null;
+        who = [down || team.slice().sort(function (a, b) { return a.hp / a.maxHp - b.hp / b.maxHp; })[0]];
+      } else who = team;
+      who.forEach(function (x) {
+        if (!alive(x)) {
+          x.hp = Math.round(x.maxHp * SKILL_REVIVE_FRACTION);
+          casts.push({ type: 'revive', side: 'enemy', id: x.uid, amount: x.hp });
+          return;
+        }
+        var amt = Math.min(x.maxHp - x.hp, amount);
+        x.hp += amt;
+        casts.push({ type: 'heal', side: 'enemy', id: x.uid, amount: amt });
+        if (sk.regen) {
+          x.regen = { amount: Math.round(sk.power * 1.2), turns: sk.regen };
+          casts.push({ type: 'regen', side: 'enemy', id: x.uid, amount: x.regen.amount, turns: sk.regen });
+        }
+      });
+      return { cast: true };
+    }
+    if (sk.kind === 'shield') {
+      team.forEach(function (x) {
+        x.shield += Math.round(sk.power * n * FOE_SUPPORT);
+        if (sk.reflect) x.reflect = true;
+        casts.push({ type: 'shield', side: 'enemy', id: x.uid, amount: x.shield, reflect: x.reflect });
+      });
+      return { cast: true };
+    }
+    if (sk.kind === 'buff') {
+      var mate = team.filter(function (x) { return x !== e; })[0];
+      mate.buff = Math.max(mate.buff || 0, FOE_BUFF);
+      casts.push({ type: 'buff', side: 'enemy', id: mate.uid, amount: Math.round(FOE_BUFF * 100) });
+      return { cast: true };
+    }
+    if (sk.kind === 'encore') {
+      casts.push({ type: 'encore-call', side: 'enemy', id: e.uid });
+      return { cast: true, encore: true };
+    }
+    if (sk.kind === 'taunt') {
+      e.taunt = sk.guard;
+      casts.push({ type: 'taunt', side: 'enemy', id: e.uid, amount: Math.round(sk.guard * 100) });
+      return { cast: true };
+    }
+    // An attack: about the signature's damage times FOE_SCALE, spread over
+    // the move's real notes. Moves that hit all hit every hero for less.
+    var total = d.damage * realNotes(d.attack.pattern) * FOE_SCALE[key];
+    if (sk.overload) { total *= 1 + sk.overload * state.foeSparks; state.foeSparks = 0; }
+    if (sk.burst) total *= FOE_BURST;
+    var raw = total / realNotes(sk.pattern) * (sk.target === 'all' ? FOE_SPREAD : 1);
+    var status = null;
+    if (sk.stun) status = { stun: true };
+    else if (sk.weaken) status = { weaken: sk.weaken };
+    else if (sk.poison) status = { poison: Math.round(sk.poison * 1.2) };
+    return {
+      attack: { name: sk.name, tag: foeTag(sk), pattern: sk.pattern },
+      raw: Math.round(raw), spread: sk.target === 'all', status: status,
+      ramp: sk.ramp || 0, gale: !!sk.gale, gain: sk.gain
+    };
+  }
+
+  // The tell for a foe's kit move: its name and what to watch for.
+  function foeTag(sk) {
+    var t = sk.name.toUpperCase() + ': ';
+    if (sk.stun) t += 'miss one and you are stunned';
+    else if (sk.weaken) t += 'miss one and you hit softer';
+    else if (sk.poison) t += 'miss one and the dust stays';
+    else if (sk.gale) t += 'everyone is weak to it';
+    else if (sk.ramp) t += 'heavier and heavier';
+    else if (sk.target === 'all') t += 'hits the whole band';
+    else if (sk.pattern.some(function (p) { return p.hold; })) t += 'hold it!';
+    else t += 'block them all';
+    return t;
+  }
+
+  // After the enemy phrase: foes earn Sparks from Q and W for hits that got
+  // through (Good blocks and misses), the way the band does for landed notes.
+  function finishEnemyPhrase(state, notes) {
+    var events = [];
+    var byFoe = {};
+    notes.forEach(function (n) {
+      if (n.kind !== 'block' || !n.gain || n.decoy) return;
+      var k = n.attacker + ':' + n.move;
+      (byFoe[k] = byFoe[k] || []).push(n);
+    });
+    Object.keys(byFoe).forEach(function (k) {
+      var list = byFoe[k];
+      var through = list.map(function (n) { return n.foeGrade === 'good' || n.foeGrade === 'miss' || !n.foeGrade ? 'good' : 'miss'; });
+      var earned = Math.min(sparksEarned(list[0].gain, through), SPARK_MAX - state.foeSparks);
+      if (earned > 0) {
+        state.foeSparks += earned;
+        events.push({ type: 'sparks', side: 'enemy', id: list[0].attacker, amount: earned });
+      }
+    });
+    return events;
   }
 
   // The attack this enemy plays next. A boss in its second phase alternates
@@ -724,6 +955,9 @@
   function knockOut(hero, events) {
     hero.buff = 0;
     hero.taunt = 0;
+    hero.weak = 0;
+    hero.poison = null;
+    hero.stunned = false;
     hero.regen = null;
     hero.shield = 0;
     hero.reflect = false;
@@ -747,6 +981,39 @@
     events.push({ type: 'phase', side: 'enemy', id: e.uid, phase: PHASE_TWO });
   }
 
+  // One enemy hit landing on one hero after the block is judged.
+  function blockHit(state, note, grade, attacker, hero, events) {
+    var attEl = attacker.element, heroDefEl = HEROES[hero.id].element;
+    var edgeMult = note.gale ? ADVANTAGE : elementMult(attEl, heroDefEl);
+    // Pressing a decoy hurts as much as missing a real hit.
+    var raw = blockedDamage(note.raw * edgeMult * (1 - (hero.taunt || 0)), note.decoy ? 'miss' : grade);
+    var soaked = Math.min(hero.shield, raw);
+    hero.shield -= soaked;
+    var taken = Math.min(hero.hp, raw - soaked);
+    hero.hp -= taken;
+    events.push({
+      type: 'block', side: 'hero', id: hero.id, amount: taken, soaked: soaked, grade: grade,
+      attacker: attacker.uid, fooled: !!note.decoy, edge: raw > 0 ? (note.gale ? 'strong' : elementEdge(attEl, heroDefEl)) : null
+    });
+    if (soaked > 0 && hero.reflect) damageEnemy(attacker, soaked, grade, null, events);
+    if (hero.hp <= 0) { knockOut(hero, events); return; }
+    // A foe move's extra lands on a hero who misses one of its notes.
+    var st = note.status;
+    if (!st || grade !== 'miss') return;
+    if (st.stun && !hero.stunImmune && !hero.stunned) {
+      hero.stunned = true;
+      events.push({ type: 'stun', side: 'hero', id: hero.id });
+    }
+    if (st.weaken && !hero.weak) {
+      hero.weak = st.weaken;
+      events.push({ type: 'weaken', side: 'hero', id: hero.id, amount: Math.round(st.weaken * 100) });
+    }
+    if (st.poison && !(hero.poison && hero.poison.amount >= st.poison)) {
+      hero.poison = { amount: st.poison, turns: POISON_TURNS };
+      events.push({ type: 'poison', side: 'hero', id: hero.id, amount: st.poison, turns: POISON_TURNS });
+    }
+  }
+
   // Apply one judged note to the battle. Returns events for the UI:
   // {type:'damage'|'heal'|'revive'|'shield'|'ko'|'block'|'dodge', side, id, amount, edge}
   function applyNote(state, note, grade) {
@@ -768,6 +1035,9 @@
         var t = findEnemy(state, note.targetUid);
         // If the chosen enemy already fell, the hit goes to the next one.
         if (!t || !alive(t)) t = livingEnemies(state)[0];
+        // A foe's Stone Wall pulls single hits onto itself.
+        var wall = livingEnemies(state).filter(function (x) { return x.taunt > 0; })[0];
+        if (wall) t = wall;
         targets = t ? [t] : [];
       }
       // Combo and streak counted before this note, so the first gets no bonus.
@@ -775,13 +1045,27 @@
       var power = note.power * (1 + (note.ramp || 0) * (grade === 'miss' ? 0 : state.streak - 1));
       var actor = findHero(state, note.actor);
       var buff = actor ? actor.buff : 0;
+      var weak = actor ? actor.weak || 0 : 0;
       var heroEl = HEROES[note.actor] ? HEROES[note.actor].element : null;
       targets.forEach(function (e) {
         var enemyEl = e.element;
         var edgeMult = note.gale ? ADVANTAGE : elementMult(heroEl, enemyEl);
         var edge = note.gale ? 'strong' : elementEdge(heroEl, enemyEl);
-        damageEnemy(e, noteDamage(power, grade, combo, edgeMult * (1 + buff)), grade,
-          grade === 'miss' ? null : edge, events);
+        var amount = noteDamage(power, grade, combo, edgeMult * (1 + buff) * (1 - weak) * (1 - (e.taunt || 0)));
+        // A foe's shield soaks the hit first; a mirror shield hits back.
+        var soaked = Math.min(e.shield || 0, amount);
+        if (soaked > 0) {
+          e.shield -= soaked;
+          amount -= soaked;
+          events.push({ type: 'soak', side: 'enemy', id: e.uid, amount: soaked });
+          if (e.reflect && actor && alive(actor)) {
+            var back = Math.min(actor.hp, soaked);
+            actor.hp -= back;
+            events.push({ type: 'damage', side: 'hero', id: actor.id, amount: back, grade: 'reflect' });
+            if (actor.hp <= 0) knockOut(actor, events);
+          }
+        }
+        damageEnemy(e, amount, grade, grade === 'miss' ? null : edge, events);
       });
     } else if (note.kind === 'heal') {
       var who = note.target === 'ally' ? [findHero(state, note.allyId)].filter(Boolean) : state.heroes;
@@ -805,27 +1089,21 @@
       });
     } else if (note.kind === 'block') {
       var attacker = findEnemy(state, note.attacker);
+      note.foeGrade = note.decoy ? (grade === 'miss' ? 'perfect' : 'miss') : grade;
       if (!attacker || !alive(attacker)) return events;
-      var hero = findHero(state, note.heroId);
-      if (!hero || !alive(hero)) hero = livingHeroes(state)[0];
-      if (!hero) return events;
+      var struck;
+      if (note.spread) struck = livingHeroes(state);
+      else {
+        var hero = findHero(state, note.heroId);
+        if (!hero || !alive(hero)) hero = livingHeroes(state)[0];
+        struck = hero ? [hero] : [];
+      }
+      if (!struck.length) return events;
       if (note.decoy && grade !== 'miss') {
-        events.push({ type: 'dodge', side: 'hero', id: hero.id, amount: 0, grade: grade });
+        struck.forEach(function (h) { events.push({ type: 'dodge', side: 'hero', id: h.id, amount: 0, grade: grade }); });
         return events;
       }
-      var attEl = attacker.element, heroDefEl = HEROES[hero.id].element;
-      // Pressing a decoy hurts as much as missing a real hit.
-      var raw = blockedDamage(note.raw * elementMult(attEl, heroDefEl) * (1 - (hero.taunt || 0)), note.decoy ? 'miss' : grade);
-      var soaked = Math.min(hero.shield, raw);
-      hero.shield -= soaked;
-      var taken = Math.min(hero.hp, raw - soaked);
-      hero.hp -= taken;
-      events.push({
-        type: 'block', side: 'hero', id: hero.id, amount: taken, soaked: soaked, grade: grade,
-        attacker: attacker.uid, fooled: !!note.decoy, edge: raw > 0 ? elementEdge(attEl, heroDefEl) : null
-      });
-      if (soaked > 0 && hero.reflect) damageEnemy(attacker, soaked, grade, null, events);
-      if (hero.hp <= 0) knockOut(hero, events);
+      struck.forEach(function (h) { blockHit(state, note, grade, attacker, h, events); });
     }
     return events;
   }
@@ -849,6 +1127,7 @@
     skillOf: skillOf, canUse: canUse, allyChoices: allyChoices, suggestAlly: suggestAlly,
     findHero: findHero, findEnemy: findEnemy, stunnedSkippers: stunnedSkippers, settleShifts: settleShifts, nextElement: nextElement,
     beginHeroAction: beginHeroAction, finishHeroAction: finishHeroAction,
-    buildEnemyPhrase: buildEnemyPhrase, beginEnemyTurn: beginEnemyTurn, applyNote: applyNote
+    buildEnemyPhrase: buildEnemyPhrase, beginEnemyTurn: beginEnemyTurn, finishEnemyPhrase: finishEnemyPhrase,
+    chooseFoeMove: chooseFoeMove, FOE_SIGNATURES: FOE_SIGNATURES, FOE_SCALE: FOE_SCALE, applyNote: applyNote
   };
 });

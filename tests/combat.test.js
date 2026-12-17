@@ -3,6 +3,10 @@ var test = require('node:test');
 var assert = require('node:assert/strict');
 var C = require('../js/combat.js');
 
+// Foes with a kit pick moves by Sparks; with none they only play their Q.
+function calm(s) { s.foeSparks = 0; return s; }
+var BOSS_WAVE = C.WAVES.length - 1;
+
 test('noteDamage scales with grade: Perfect > Great > Good > Miss', function () {
   assert.equal(C.noteDamage(10, 'perfect', 0), 15);
   assert.equal(C.noteDamage(10, 'great', 0), 12);
@@ -307,10 +311,10 @@ test('Earthshaker rattles every enemy: their next attack hits 40% softer, once',
   notes.forEach(function (n, i) { n.grade = i < 4 ? 'good' : 'miss'; });
   var ev = C.finishHeroAction(s, notes);
   assert.equal(ev.filter(function (e) { return e.type === 'weaken'; }).length, 2);
-  var hits = C.buildEnemyPhrase(s).filter(function (n) { return !n.decoy; });
+  var hits = C.buildEnemyPhrase(calm(s)).filter(function (n) { return !n.decoy; });
   hits.forEach(function (n) { assert.equal(n.raw, Math.round(13 * 0.6)); });
   C.startPlayerTurn(s);
-  C.buildEnemyPhrase(s).forEach(function (n) { assert.equal(n.raw, 13); });
+  C.buildEnemyPhrase(calm(s)).forEach(function (n) { assert.equal(n.raw, 13); });
   // Under half the notes landed: no rattle.
   s.sparks = 4;
   notes = C.beginHeroAction(s, 'kettle', 'ult', null);
@@ -411,7 +415,7 @@ test('Stone Wall: every enemy attack aims at the golem, for half damage, until t
   var ev = C.finishHeroAction(s, notes);
   assert.deepEqual(ev[0], { type: 'taunt', side: 'hero', id: 'golem', amount: 50 });
   var golem = C.findHero(s, 'golem');
-  var hits = C.buildEnemyPhrase(s);
+  var hits = C.buildEnemyPhrase(calm(s));
   hits.forEach(function (n) { assert.equal(n.heroId, 'golem'); });
   var hp = golem.hp;
   C.applyNote(s, hits[0], 'miss');
@@ -493,7 +497,7 @@ test('Lady Lull shifts element after each attack', function () {
 test('enemy phrase: each enemy plays its own pattern, one after another', function () {
   var s = C.newGame(7);
   C.startWave(s, 1); // moth (flutter) + slug (off-beat)
-  var notes = C.buildEnemyPhrase(s);
+  var notes = C.buildEnemyPhrase(calm(s));
   assert.deepEqual(notes.map(function (n) { return n.beat; }), [0, 0.5, 2.5, 3.5]);
   assert.equal(notes[0].lane, notes[1].lane); // flutter: same lane twice
   assert.notEqual(notes[2].lane, notes[3].lane);
@@ -512,7 +516,7 @@ test('golem slams with a hold, wisp plays triplets, Lady Lull feints', function 
   var s = C.newGame(2);
   s.enemies = [{ uid: 'golem0', type: 'golem', hp: 10, maxHp: 10 }, { uid: 'wisp1', type: 'wisp', hp: 10, maxHp: 10 },
     { uid: 'lull2', type: 'lull', hp: 10, maxHp: 10 }];
-  var notes = C.buildEnemyPhrase(s);
+  var notes = C.buildEnemyPhrase(calm(s));
   assert.equal(notes[0].hold, 2);
   assert.ok(Math.abs(notes[1].beat - 3) < 1e-9);
   assert.ok(Math.abs(notes[2].beat - (3 + 1 / 3)) < 1e-9);
@@ -534,7 +538,7 @@ test('pattern parser reads taps, holds, decoys and fractions', function () {
 
 test('blocking reduces damage and can knock a hero out', function () {
   var s = C.newGame(3);
-  var notes = C.buildEnemyPhrase(s);
+  var notes = C.buildEnemyPhrase(calm(s));
   var hero = C.findHero(s, notes[0].heroId);
   C.applyNote(s, notes[0], 'great');
   var mult = C.elementMult('breeze', C.HEROES[hero.id].element);
@@ -547,7 +551,7 @@ test('blocking reduces damage and can knock a hero out', function () {
 
 test('decoys: leaving one alone dodges, pressing it hurts in full', function () {
   var s = C.newGame(3);
-  C.startWave(s, 4);
+  C.startWave(s, BOSS_WAVE);
   var decoy = C.buildEnemyPhrase(s).filter(function (n) { return n.decoy; })[0];
   var hero = C.findHero(s, decoy.heroId);
   var ev = C.applyNote(s, decoy, 'perfect');
@@ -632,7 +636,7 @@ test('Shake Shield soaks enemy damage, then fades next turn', function () {
   var notes = C.beginHeroAction(s, 'tamba', 'skill2', null);
   notes.forEach(function (n) { C.applyNote(s, n, 'perfect'); });
   s.heroes.forEach(function (h) { assert.equal(h.shield, 66); }); // 6 notes * 11
-  var hit = C.buildEnemyPhrase(s)[0];
+  var hit = C.buildEnemyPhrase(calm(s))[0];
   var hero = C.findHero(s, hit.heroId);
   var ev = C.applyNote(s, hit, 'miss');
   var raw = C.blockedDamage(13 * C.elementMult('breeze', C.HEROES[hero.id].element), 'miss');
@@ -676,7 +680,7 @@ test('finishHeroAction only reports Sparks for a plain basic', function () {
 });
 
 test('custom lineups: 1 to 3 known foes, at most one boss', function () {
-  assert.deepEqual(C.ENEMY_ORDER.slice().sort(), Object.keys(C.ENEMIES).sort());
+  assert.deepEqual(C.ENEMY_ORDER.slice().sort(), Object.keys(C.ENEMIES).filter(function (k) { return !C.ENEMIES[k].hero; }).sort());
   assert.equal(C.validFoes(['moth']), true);
   assert.equal(C.validFoes(['golem', 'golem', 'golem']), true);
   assert.equal(C.validFoes(['lull', 'slug', 'wisp']), true);
@@ -712,7 +716,7 @@ test('random lineups are always valid and cover every foe', function () {
     sizes[f.length] = true;
     f.forEach(function (x) { seen[x] = true; });
   }
-  assert.deepEqual(Object.keys(seen).sort(), Object.keys(C.ENEMIES).sort());
+  assert.deepEqual(Object.keys(seen).sort(), C.ENEMY_ORDER.slice().sort());
   assert.deepEqual(Object.keys(sizes).sort(), ['1', '2', '3']);
 });
 
@@ -723,7 +727,7 @@ test('Lady Lull fights alone in the last wave', function () {
 
 test('at half HP Lady Lull enters phase 2 once, and the tempo rises', function () {
   var s = C.newGame(3);
-  C.startWave(s, 4);
+  C.startWave(s, BOSS_WAVE);
   var lull = s.enemies[0];
   var base = C.currentWave(s).bpm;
   var phaseEvents = function (ev) { return ev.filter(function (e) { return e.type === 'phase'; }); };
@@ -776,4 +780,136 @@ test('phase 2: Grand Hush (hold in one lane, hits and a fake in the other) alter
   assert.deepEqual(tags, ['GRAND HUSH', 'FEINT', 'GRAND HUSH', 'FEINT']);
   // She keeps changing element in phase 2.
   assert.notEqual(lull.element, 'twang');
+});
+
+// ---- Foes with a hero kit -------------------------------------------------------
+
+test('foes pick moves by their Sparks: the ult when they can afford it, else often Q', function () {
+  var s = C.newGame(1, null, ['moth']);
+  var moth = s.enemies[0];
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  assert.equal(C.chooseFoeMove(s, moth), 'ult');
+  s.foeSparks = 2;
+  assert.equal(C.chooseFoeMove(s, moth), 'basic'); // the dice said no to W and E
+  s.rng = function () { return 0; };
+  assert.equal(C.chooseFoeMove(s, moth), 'skill2');
+  s.foeSparks = 0;
+  assert.equal(C.chooseFoeMove(s, moth), 'basic');
+  // Support moves only when they would help.
+  s = C.newGame(1, null, ['chime']);
+  s.rng = function () { return 0; };
+  s.foeSparks = 4;
+  assert.notEqual(C.HEROES.chime.skills[C.chooseFoeMove(s, s.enemies[0])].kind, 'heal');
+  s.enemies[0].hp = 10;
+  assert.equal(C.chooseFoeMove(s, s.enemies[0]), 'ult');
+});
+
+test('a foe move that hits all aims at every hero, and a missed note leaves its dust', function () {
+  var s = C.newGame(1, ['kettle', 'reed', 'chime'], ['moth']);
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  var notes = C.buildEnemyPhrase(s);
+  assert.equal(s.foeSparks, 0);
+  assert.ok(notes[0].tag.indexOf('LULLABY SWARM') === 0);
+  notes.forEach(function (n) { assert.equal(n.spread, true); assert.equal(n.move, 'ult'); });
+  var before = s.heroes.map(function (h) { return h.hp; });
+  var ev = C.applyNote(s, notes[0], 'miss');
+  assert.equal(ev.filter(function (e) { return e.type === 'block' && e.amount > 0; }).length, 3);
+  s.heroes.forEach(function (h, i) {
+    assert.ok(h.hp < before[i]);
+    assert.deepEqual(h.poison, { amount: Math.round(12 * 1.2), turns: 3 });
+  });
+  // A good block keeps the dust off.
+  var s2 = C.newGame(1, ['kettle', 'reed', 'chime'], ['moth']);
+  s2.rng = s.rng; s2.foeSparks = 4;
+  C.applyNote(s2, C.buildEnemyPhrase(s2)[0], 'good');
+  s2.heroes.forEach(function (h) { assert.ok(!h.poison); });
+  // The dust ticks at the start of the band's turn.
+  var hp = s.heroes[0].hp;
+  ev = C.startPlayerTurn(s);
+  assert.equal(ev.filter(function (e) { return e.type === 'damage' && e.grade === 'poison'; }).length, 3);
+  assert.equal(s.heroes[0].hp, hp - Math.round(12 * 1.2));
+});
+
+test('a missed Sonic Boom note stuns: the hero sits out one turn, then plays', function () {
+  var s = C.newGame(1, ['kettle', 'reed', 'aria'], ['mira']);
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  var notes = C.buildEnemyPhrase(s);
+  assert.ok(notes[0].status.stun);
+  C.applyNote(s, notes[0], 'miss');
+  s.heroes.forEach(function (h) { assert.equal(h.stunned, true); });
+  var ev = C.startPlayerTurn(s);
+  assert.equal(ev.filter(function (e) { return e.type === 'skip'; }).length, 3);
+  assert.equal(C.readyHeroes(s).length, 0);
+  // It can't stun the same hero two turns running.
+  s.foeSparks = 4;
+  C.applyNote(s, C.buildEnemyPhrase(s)[0], 'miss');
+  s.heroes.forEach(function (h) { assert.ok(!h.stunned); });
+  C.startPlayerTurn(s);
+  assert.equal(C.readyHeroes(s).length, 3);
+});
+
+test('foes earn Sparks from Q notes that get through, not from clean blocks', function () {
+  var s = calm(C.newGame(1, null, ['slug']));
+  var notes = C.buildEnemyPhrase(s);
+  notes.forEach(function (n) { C.applyNote(s, n, 'perfect'); });
+  assert.deepEqual(C.finishEnemyPhrase(s, notes), []);
+  assert.equal(s.foeSparks, 0);
+  notes = C.buildEnemyPhrase(s);
+  notes.forEach(function (n) { C.applyNote(s, n, 'good'); });
+  assert.deepEqual(C.finishEnemyPhrase(s, notes), [{ type: 'sparks', side: 'enemy', id: s.enemies[0].uid, amount: 2 }]);
+  assert.equal(s.foeSparks, 2);
+});
+
+test('foe support moves: heal, shield and mirror, Stone Wall, Da Capo', function () {
+  // Chime heals a hurt teammate at once; nothing to block from it.
+  var s = C.newGame(1, null, ['chime', 'slug']);
+  s.rng = function () { return 0; };
+  s.foeSparks = 4;
+  s.enemies[1].hp = 20;
+  var notes = C.buildEnemyPhrase(s);
+  assert.ok(s.casts.some(function (c) { return c.type === 'heal' && c.id === s.enemies[1].uid && c.amount > 0; }));
+  assert.ok(notes.every(function (n) { return n.attacker !== s.enemies[0].uid; }));
+  assert.ok(s.enemies[1].regen);
+
+  // Tamba's Mirror Shake: hits soak into the shield and bounce back.
+  s = C.newGame(1, ['kettle', 'reed', 'chime'], ['tamba']);
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  C.buildEnemyPhrase(s);
+  var tamba = s.enemies[0];
+  assert.ok(tamba.shield > 0 && tamba.reflect);
+  C.startPlayerTurn(s);
+  var kettle = C.findHero(s, 'kettle');
+  var hp = tamba.hp, shield = tamba.shield;
+  var ev = C.applyNote(s, { kind: 'hit', actor: 'kettle', target: 'one', targetUid: tamba.uid, power: 10 }, 'perfect');
+  assert.ok(ev.some(function (e) { return e.type === 'soak'; }));
+  assert.ok(tamba.shield < shield);
+  assert.ok(kettle.hp < kettle.maxHp);
+  assert.ok(tamba.hp <= hp);
+  C.beginEnemyTurn(s);
+  assert.equal(tamba.shield, 0);
+
+  // Golem's Stone Wall pulls single hits onto itself, for half.
+  s = C.newGame(1, ['kettle', 'reed', 'chime'], ['golem', 'moth']);
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  C.buildEnemyPhrase(s);
+  var golem = s.enemies[0], moth = s.enemies[1];
+  assert.equal(golem.taunt, 0.5);
+  C.applyNote(s, { kind: 'hit', actor: 'kettle', target: 'one', targetUid: moth.uid, power: 10 }, 'great');
+  assert.equal(moth.hp, moth.maxHp);
+  assert.ok(golem.hp < golem.maxHp);
+
+  // Baton's Da Capo: every teammate who played plays its Q a second time.
+  s = C.newGame(1, null, ['lull', 'baton']);
+  s.rng = function () { return 0.99; };
+  s.foeSparks = 4;
+  notes = C.buildEnemyPhrase(s);
+  var feint = C.ENEMIES.lull.attack.pattern.length;
+  assert.ok(s.casts.some(function (c) { return c.type === 'encore-call' && c.id === s.enemies[1].uid; }));
+  assert.equal(notes.filter(function (n) { return n.attacker === s.enemies[0].uid; }).length, 2 * feint);
+  assert.equal(notes.filter(function (n) { return n.attacker === s.enemies[1].uid; }).length, 0);
 });

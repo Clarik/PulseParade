@@ -668,15 +668,25 @@
   function enemyAttacks() {
     var stunned = C.stunnedSkippers(game.state).map(function (e) { return e.name; });
     var pattern = C.buildEnemyPhrase(game.state);
+    var casts = game.state.casts || [];
+    showEvents(casts);
     if (!pattern.length) {
-      showBanner(stunned.join(' and ') + ' stunned!', 'No attacks this turn');
-      newPlayerTurn();
+      if (stunned.length) showBanner(stunned.join(' and ') + ' stunned!', 'No attacks this turn');
+      else showBanner(castTitle(casts), 'No attacks this turn');
+      if (newPlayerTurn()) return;
       later(1200, enterChoose);
       return;
     }
     var sub = 'Block on the beat. Hold long notes, skip grey ones';
     if (stunned.length) sub = stunned.join(' and ') + ' stunned! ' + sub;
-    startPhrase(pattern, 'enemy', 'The Hush strikes!', sub);
+    var rivals = game.state.enemies.some(function (e) { return C.ENEMIES[e.type].hero; });
+    startPhrase(pattern, 'enemy', rivals ? 'The rivals strike!' : 'The Hush strikes!', sub);
+  }
+
+  // A banner line for foes that only cast this turn.
+  function castTitle(casts) {
+    var e = casts.length ? C.findEnemy(game.state, casts[0].id) : null;
+    return e ? e.name + ' plays a support move' : 'The foes hold back';
   }
 
   // ---- Phrases (the rhythm part) ----------------------------------------------------
@@ -769,13 +779,14 @@
         else floater(pos.x, pos.y - 60, e.soaked ? 'SHIELD' : 'BLOCK', '#ffe066');
       } else if (e.type === 'ko') {
         anim(e.id).ko = nowMs;
-      }
+      } else showEvents([e]);
     });
   }
 
   function endPhrase() {
     var kind = game.phrase.kind;
     if (kind === 'hero') showEvents(C.finishHeroAction(game.state, game.phrase.notes));
+    else showEvents(C.finishEnemyPhrase(game.state, game.phrase.notes));
     game.phrase = null;
     var s = game.state;
     var boss = game.phaseShift ? C.findEnemy(s, game.phaseShift) : null;
@@ -784,13 +795,13 @@
     if (C.waveCleared(s)) { later(600, C.isLastWave(s) ? showVictory : showWaveClear); return; }
     if (boss && boss.hp > 0) {
       phaseBanner(boss);
-      later(1400, kind === 'enemy' ? function () { newPlayerTurn(); enterChoose(); }
+      later(1400, kind === 'enemy' ? function () { if (!newPlayerTurn()) enterChoose(); }
         : C.readyHeroes(s).length ? enterChoose : startEnemyTurn);
       return;
     }
     if (kind === 'enemy') {
       var shifted = C.settleShifts(s);
-      newPlayerTurn();
+      if (newPlayerTurn()) return;
       later(300, function () {
         if (shifted.length) {
           showBanner(shifted[0].name + ' shifts to ' + C.ELEMENTS[shifted[0].element].name, 'Your turn: hit her with what beats it');
@@ -804,9 +815,13 @@
     }
   }
 
-  // Start the band's turn, showing any healing that ticks.
+  // Start the band's turn, showing what ticks (healing, dust, a stunned
+  // hero sitting out). Returns true when the dust finished the band.
   function newPlayerTurn() {
     showEvents(C.startPlayerTurn(game.state));
+    if (!C.partyDown(game.state)) return false;
+    later(600, showDefeat);
+    return true;
   }
 
   function showEvents(events) {
@@ -828,6 +843,11 @@
       else if (e.type === 'buff') floater(pos.x, pos.y - 120, 'Next hit +' + e.amount + '%', '#ffb347');
       else if (e.type === 'encore') { anim(e.id).bump = nowMs; floater(pos.x, pos.y - 120, 'PLAY AGAIN!', '#7ee081'); }
       else if (e.type === 'fizzle') floater(pos.x, pos.y - 120, (e.skill || 'Da Capo') + ' missed', '#b0a8c4');
+      else if (e.type === 'skip') floater(pos.x, pos.y - 90, 'Stunned: sits out', '#ffe066');
+      else if (e.type === 'soak') floater(pos.x, pos.y - 90, 'SHIELD -' + e.amount, '#8fd3ff');
+      else if (e.type === 'shield') { if (e.amount) floater(pos.x, pos.y - 120, (e.reflect ? 'Mirror ' : '') + 'shield ' + e.amount, '#8fd3ff'); }
+      else if (e.type === 'revive') floater(pos.x, pos.y - 90, 'BACK UP!', '#7ee081');
+      else if (e.type === 'encore-call') { anim(e.id).bump = nowMs; floater(pos.x, pos.y - 120, 'DA CAPO! Play again', '#ff8f8f'); }
       else if (e.type === 'taunt') floater(pos.x, pos.y - 120, 'Come at me! -' + e.amount + '% damage', '#c9bde6');
     });
   }
@@ -953,6 +973,16 @@
       g.fillStyle = '#ffe066';
       g.fillText('Combo x' + s.combo, W - 60, 34);
     }
+
+    // The foes' own Sparks, when any foe has moves that spend them.
+    if (C.livingEnemies(s).some(function (e) { return C.ENEMIES[e.type].kit; })) {
+      var fx = W - 30;
+      for (var j = C.SPARK_MAX - 1; j >= 0; j--) drawSpark(fx - (C.SPARK_MAX - 1 - j) * 22, 60, 7, j < s.foeSparks);
+      g.textAlign = 'right';
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.fillStyle = '#ff8f8f';
+      g.fillText('FOE SPARKS', fx - C.SPARK_MAX * 22 + 6, 64);
+    }
   }
 
   // A four-point spark, lit or empty.
@@ -1055,42 +1085,9 @@
     drawFigure(h.id, flash, down, nowMs / 1000, 1);
     g.restore();
 
-    if (h.shield > 0 && !down) {
-      var ring = h.reflect ? '#ffd84a' : '#8fd3ff';
-      g.strokeStyle = ring + 'aa'; g.lineWidth = 3;
-      g.beginPath(); g.ellipse(x, y - 22, 46, 62, 0, 0, Math.PI * 2); g.stroke();
-      g.font = 'bold 12px Trebuchet MS, sans-serif';
-      g.textAlign = 'center';
-      g.fillStyle = ring;
-      g.fillText((h.reflect ? 'mirror ' : 'shield ') + h.shield, p.x, p.y - 92);
-    }
-    if (h.buff > 0 && !down) {
-      // Cue from the conductor: an up arrow and the bonus.
-      var bx = p.x + 30, by = p.y - 70;
-      g.fillStyle = '#ffb347';
-      g.beginPath(); g.moveTo(bx, by - 10); g.lineTo(bx + 8, by); g.lineTo(bx + 3, by); g.lineTo(bx + 3, by + 8);
-      g.lineTo(bx - 3, by + 8); g.lineTo(bx - 3, by); g.lineTo(bx - 8, by); g.closePath(); g.fill();
-      g.font = 'bold 12px Trebuchet MS, sans-serif';
-      g.textAlign = 'left';
-      g.fillText('+' + Math.round(h.buff * 100) + '%', bx + 10, by + 4);
-    }
-
-    if (h.taunt > 0 && !down) {
-      // Stone wall: a grey ring the enemies can't look away from.
-      g.strokeStyle = '#c9bde6'; g.lineWidth = 4;
-      if (g.setLineDash) g.setLineDash([10, 6]);
-      g.beginPath(); g.ellipse(x, y - 18, 54, 70, 0, 0, Math.PI * 2); g.stroke();
-      if (g.setLineDash) g.setLineDash([]);
-    }
-
-    if (h.regen && !down) {
-      // Healing song: a green plus and the turns left.
-      var rx = p.x - 34, ry = p.y - 70;
-      g.fillStyle = '#7ee081';
-      g.fillRect(rx - 2, ry - 7, 4, 14); g.fillRect(rx - 7, ry - 2, 14, 4);
-      g.font = 'bold 12px Trebuchet MS, sans-serif';
-      g.textAlign = 'right';
-      g.fillText('x' + h.regen.turns, rx - 9, ry + 4);
+    if (!down) {
+      drawBoons(h, x, y, p, 1);
+      drawAilments(h, p, 1, nowMs);
     }
 
     g.font = 'bold 14px Trebuchet MS, sans-serif';
@@ -1099,6 +1096,79 @@
     g.fillText(d.name, p.x, p.y + 60);
     drawElement(d.element, p.x - 44, p.y + 55, 7);
     drawHpBar(p.x, p.y + 68, h.hp, h.maxHp, '#7ee081');
+  }
+
+  // Good effects on a hero or a foe: shield, cue, stone wall, healing song.
+  function drawBoons(u, x, y, p, s) {
+    if (u.shield > 0) {
+      var ring = u.reflect ? '#ffd84a' : '#8fd3ff';
+      g.strokeStyle = ring + 'aa'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(x, y - 22, 46 * s, 62 * s, 0, 0, Math.PI * 2); g.stroke();
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = ring;
+      g.fillText((u.reflect ? 'mirror ' : 'shield ') + u.shield, p.x, p.y - 92 * s);
+    }
+    if (u.buff > 0) {
+      // Cue from the conductor: an up arrow and the bonus.
+      var bx = p.x + 30, by = p.y - 70 * s;
+      g.fillStyle = '#ffb347';
+      g.beginPath(); g.moveTo(bx, by - 10); g.lineTo(bx + 8, by); g.lineTo(bx + 3, by); g.lineTo(bx + 3, by + 8);
+      g.lineTo(bx - 3, by + 8); g.lineTo(bx - 3, by); g.lineTo(bx - 8, by); g.closePath(); g.fill();
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'left';
+      g.fillText('+' + Math.round(u.buff * 100) + '%', bx + 10, by + 4);
+    }
+
+    if (u.taunt > 0) {
+      // Stone wall: a grey ring the enemies can't look away from.
+      g.strokeStyle = '#c9bde6'; g.lineWidth = 4;
+      if (g.setLineDash) g.setLineDash([10, 6]);
+      g.beginPath(); g.ellipse(x, y - 18, 54 * s, 70 * s, 0, 0, Math.PI * 2); g.stroke();
+      if (g.setLineDash) g.setLineDash([]);
+    }
+
+    if (u.regen) {
+      // Healing song: a green plus and the turns left.
+      var rx = p.x - 34, ry = p.y - 70 * s;
+      g.fillStyle = '#7ee081';
+      g.fillRect(rx - 2, ry - 7, 4, 14); g.fillRect(rx - 7, ry - 2, 14, 4);
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'right';
+      g.fillText('x' + u.regen.turns, rx - 9, ry + 4);
+    }
+  }
+
+  // Bad effects on a hero or a foe: rattled, sleepy dust, stunned.
+  function drawAilments(u, p, s, nowMs) {
+    if (u.weak) {
+      // Rattled: an orange down arrow, its next attack is softer.
+      var wx = p.x + 40 * s, wy = p.y - 70 * s;
+      g.fillStyle = '#ffb347';
+      g.beginPath(); g.moveTo(wx, wy + 10); g.lineTo(wx + 8, wy); g.lineTo(wx + 3, wy); g.lineTo(wx + 3, wy - 8);
+      g.lineTo(wx - 3, wy - 8); g.lineTo(wx - 3, wy); g.lineTo(wx - 8, wy); g.closePath(); g.fill();
+    }
+
+    if (u.poison) {
+      // Sleepy dust: purple specks drifting up, and the turns left.
+      g.fillStyle = '#c7a6ff';
+      for (var q = 0; q < 4; q++) {
+        var dy = ((nowMs / 25 + q * 20) % 60);
+        g.beginPath(); g.arc(p.x - 30 * s + q * 6, p.y - 20 - dy, 2.5, 0, Math.PI * 2); g.fill();
+      }
+      g.font = 'bold 12px Trebuchet MS, sans-serif';
+      g.textAlign = 'right';
+      g.fillText('x' + u.poison.turns, p.x - 34 * s, p.y - 4);
+    }
+
+    if (u.stunned) {
+      g.fillStyle = '#ffe066';
+      for (var k = 0; k < 3; k++) {
+        var ang = nowMs / 300 + k * Math.PI * 2 / 3;
+        var sx = p.x + Math.cos(ang) * 28, sy = p.y - 80 * s + Math.sin(ang) * 8;
+        g.beginPath(); g.arc(sx, sy, 4, 0, Math.PI * 2); g.fill();
+      }
+    }
   }
 
   // A band member in parade uniform, facing right (`dir` -1 faces left).
@@ -1215,33 +1285,9 @@
     drawFigure(e.type, flash, false, t, -1, p.x);
     g.restore();
 
-    if (e.hp > 0 && e.weak) {
-      // Rattled: an orange down arrow, its next attack is softer.
-      var wx = p.x + 40 * s, wy = p.y - 70 * s;
-      g.fillStyle = '#ffb347';
-      g.beginPath(); g.moveTo(wx, wy + 10); g.lineTo(wx + 8, wy); g.lineTo(wx + 3, wy); g.lineTo(wx + 3, wy - 8);
-      g.lineTo(wx - 3, wy - 8); g.lineTo(wx - 3, wy); g.lineTo(wx - 8, wy); g.closePath(); g.fill();
-    }
-
-    if (e.hp > 0 && e.poison) {
-      // Sleepy dust: purple specks drifting up, and the turns left.
-      g.fillStyle = '#c7a6ff';
-      for (var q = 0; q < 4; q++) {
-        var dy = ((nowMs / 25 + q * 20) % 60);
-        g.beginPath(); g.arc(p.x - 30 * s + q * 6, p.y - 20 - dy, 2.5, 0, Math.PI * 2); g.fill();
-      }
-      g.font = 'bold 12px Trebuchet MS, sans-serif';
-      g.textAlign = 'right';
-      g.fillText('x' + e.poison.turns, p.x - 34 * s, p.y - 4);
-    }
-
-    if (e.hp > 0 && e.stunned) {
-      g.fillStyle = '#ffe066';
-      for (var k = 0; k < 3; k++) {
-        var ang = nowMs / 300 + k * Math.PI * 2 / 3;
-        var sx = p.x + Math.cos(ang) * 28, sy = p.y - 80 * s + Math.sin(ang) * 8;
-        g.beginPath(); g.arc(sx, sy, 4, 0, Math.PI * 2); g.fill();
-      }
+    if (e.hp > 0) {
+      drawBoons(e, x, y - 10 * s, p, s);
+      drawAilments(e, p, s, nowMs);
     }
 
     if (e.hp > 0) {
@@ -1429,8 +1475,15 @@
       g.fillStyle = '#1b1426';
       g.font = 'bold 16px Trebuchet MS, sans-serif';
       g.textAlign = 'center';
+      // A move that hits the whole band shows a star instead.
       var h = C.findHero(game.state, n.heroId);
-      g.fillText(h ? h.name[0] : '!', x, y + 6);
+      g.fillText(n.spread ? '*' : h ? h.name[0] : '!', x, y + 6);
+      if (n.status) {
+        // A miss here leaves something behind (stun, rattle or dust).
+        g.strokeStyle = n.status.stun ? '#ffe066' : n.status.poison ? '#c7a6ff' : '#ffb347';
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.stroke();
+      }
     } else if (n.kind === 'heal') {
       g.fillStyle = '#ffffff';
       g.fillRect(x - 3, y - 10, 6, 20); g.fillRect(x - 10, y - 3, 20, 6);

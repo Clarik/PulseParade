@@ -52,8 +52,8 @@ function chooseSkill(s, h) {
     if (key === 'skill1' && sk.kind === 'hit' && !dusty && !builds) continue;
     // A combo burst waits for a long combo.
     if (key === 'ult' && sk.burst && s.combo < 15) continue;
-    // Overload waits for a full pool.
-    if (key === 'ult' && sk.overload && s.sparks < C.SPARK_MAX) continue;
+    // Overload waits until the pool is nearly full.
+    if (key === 'ult' && sk.overload && s.sparks < C.SPARK_MAX - 1) continue;
     return key;
   }
   return 'basic';
@@ -94,9 +94,13 @@ function sim(profile, seed, party, foes) {
     }
     C.beginEnemyTurn(s);
     if (C.waveCleared(s)) continue;
-    C.buildEnemyPhrase(s).forEach(function (n) { C.applyNote(s, n, pick()); });
+    var foeNotes = C.buildEnemyPhrase(s);
+    foeNotes.forEach(function (n) { C.applyNote(s, n, pick()); });
+    C.finishEnemyPhrase(s, foeNotes);
     if (C.partyDown(s)) return false;
     C.startPlayerTurn(s);
+    if (C.partyDown(s)) return false; // poison can finish the band
+    if (C.waveCleared(s)) continue; // a reflected hit can finish the last foe
   }
   return false;
 }

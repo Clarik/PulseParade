@@ -223,6 +223,7 @@ test('letting go of a hold early is a miss', function () {
   h.playPhrase(0);
   var C = h.sandbox.Combat;
   C.startWave(h.game.state, 3); // golem slams first
+  h.game.state.foeSparks = 0; // with no Sparks it plays its Q
   h.key('x');
   var hold = h.game.phrase.notes.filter(function (n) { return n.hold; })[0];
   assert.ok(hold, 'golem phrase has a hold');
@@ -528,4 +529,33 @@ test('Lady Lull phase 2: banner, faster music, red tag for Grand Hush, then a wi
   assert.equal(hold.grade, 'perfect'); // held through the taps in the other lane
   playOut(h);
   assert.equal(h.game.mode, 'victory');
+});
+
+test('a foe that only casts: its support move shows, then the band plays', function () {
+  var h = boot();
+  h.api.actions.start();
+  var C = h.sandbox.Combat;
+  var s = h.game.state;
+  s.enemies = C.newGame(1, null, ['chime']).enemies;
+  s.enemies[0].hp = 10;
+  s.foeSparks = 4;
+  s.rng = function () { return 0; };
+  h.key('x');
+  assert.equal(h.game.banner.title, 'Chime plays a support move');
+  assert.ok(s.enemies[0].hp > 10);
+  for (var i = 0; i < 40 && h.game.mode !== 'choose'; i++) h.wait(0.1);
+  assert.equal(h.game.mode, 'choose');
+  assert.equal(C.readyHeroes(s).length, 3);
+});
+
+test('dust can finish the band at the start of its turn', function () {
+  var h = boot();
+  h.api.actions.start();
+  var s = h.game.state;
+  s.foeSparks = 0;
+  s.heroes.forEach(function (x) { x.hp = 1; x.poison = { amount: 5, turns: 3 }; });
+  h.key('x');
+  h.playPhrase(0); // block everything perfectly
+  for (var i = 0; i < 40 && h.game.mode !== 'defeat'; i++) h.wait(0.1);
+  assert.equal(h.game.mode, 'defeat');
 });
