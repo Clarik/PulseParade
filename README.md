@@ -57,6 +57,12 @@ for mouse and touch.
    - Good (within 110 ms): 80%
    - Miss: nothing, and your combo resets
    - Combo adds +3% per note in a row, up to +30%.
+   - Basic charts are eighth notes with an off-beat or two. Skill 1 adds
+     more off-beats, Skill 2 and the Ultimate add quick sixteenth notes and
+     triplets that swap between F and J, so they are the hardest to land.
+   - Each note's drum (a low tom on F, a rim click on J) plays on the
+     music's beat by itself, so the phrase always sits in the groove. Your
+     key press sounds a drum only when it hits no note.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
    Skill 1 earn 1 Spark when at least 25% of their notes are Great or Perfect
    and 2 at 75%. Good hits do damage but earn no Sparks.
@@ -86,7 +92,7 @@ for mouse and touch.
 | **Kettle**, drummer, 120 HP | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, and if half the notes land every enemy's next attack is 40% softer |
 | **Reed**, piper, 95 HP | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, and every enemy takes it as Strong |
 | **Chime**, bell keeper, 100 HP | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, then more healing at the start of your next two turns |
-| **Brio**, fiddler, 105 HP | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +25% power per hit in a row | Grand Cadenza: +35% per hit in a row |
+| **Brio**, fiddler, 105 HP | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +16% power per hit in a row | Grand Cadenza: +22% per hit in a row |
 | **Tamba**, tambourinist, 125 HP | Boom | Jingle: one enemy | Jangle Guard: small shields | Shake Shield: shields soak hits until your next turn | Mirror Shake: shields that hit the attacker back |
 | **Mira**, horn player, 110 HP | Breeze | Blare: one enemy | Fanfare: all enemies | Stagger Blast: all Great or better stuns one enemy | Sonic Boom: all enemies, all Great or better stuns them all |
 | **Aria**, singer, 100 HP | Breeze | Hum: one enemy | Soft Verse: heal one bandmate | Mending Song: big heal on one bandmate | Curtain Call: heal one bandmate, or bring a fallen one back |
