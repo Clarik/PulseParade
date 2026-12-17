@@ -256,7 +256,7 @@
       attack: { name: 'Slam', tag: 'SLAM: hold it!', pattern: P('0L:2') }
     },
     lull: {
-      name: 'Lady Lull', maxHp: 1200, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
+      name: 'Lady Lull', maxHp: 1250, damage: 20, color: '#5b4a8a', element: 'twang', size: 1.4, boss: true, shifts: true,
       attack: { name: 'Feint', tag: 'FEINT: skip the grey ones', pattern: P('0L 1Rx 1.5R 2Lx 2.5L 3R') },
       // Second phase from half HP: the music speeds up and she adds Grand
       // Hush, a long hold in one lane while hits (and a fake) come in the other.
@@ -282,7 +282,7 @@
     aria: { name: 'Trill', tag: 'TRILL: quick swaps', pattern: '0L 0.25R 0.5L 0.75R' },
     baton: { name: 'Count-In', tag: 'COUNT-IN: skip two, hit two', pattern: '0Lx 1Lx 2R 2.5R' }
   };
-  var FOE_HP = 1.5;      // a band member as a foe has this much more HP
+  var FOE_HP = 1.8;      // a band member as a foe has this much more HP
   var FOE_PER_TURN = 30; // and its signature attack deals about this much in all
 
   function realNotes(pattern) {
@@ -305,12 +305,16 @@
     { bpm: 100, enemies: ['moth', 'moth'] },
     { bpm: 106, enemies: ['moth', 'slug'] },
     { bpm: 112, enemies: ['wisp', 'slug', 'wisp'] },
-    { bpm: 118, enemies: ['golem', 'wisp', 'moth'] },
+    { bpm: 116, enemies: ['golem', 'wisp', 'moth'] },
+    // The rivals: three band members who play for the Hush, kits and all.
+    { bpm: 120, enemies: ['kettle', 'chime', 'mira'], rivals: true },
     { bpm: 124, enemies: ['lull'] }
   ];
 
   // Custom battle: pick 1 to 3 foes of any kind, with at most one boss.
-  var ENEMY_ORDER = ['moth', 'slug', 'wisp', 'golem', 'lull'];
+  // Same order as the band select, so a key means the same character on both
+  // screens; the boss comes last.
+  var ENEMY_ORDER = ROSTER.concat(['lull']);
   var MAX_FOES = 3;
 
   function validFoes(foes) {
@@ -326,6 +330,7 @@
   // First campaign wave a foe shows up in (its tempo and song suit it).
   function homeWave(type) {
     for (var i = 0; i < WAVES.length; i++) if (WAVES[i].enemies.indexOf(type) >= 0) return i;
+    for (var j = 0; j < WAVES.length; j++) if (WAVES[j].rivals) return j; // any other band member
     return 0;
   }
 

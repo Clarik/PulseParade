@@ -680,7 +680,7 @@ test('finishHeroAction only reports Sparks for a plain basic', function () {
 });
 
 test('custom lineups: 1 to 3 known foes, at most one boss', function () {
-  assert.deepEqual(C.ENEMY_ORDER.slice().sort(), Object.keys(C.ENEMIES).filter(function (k) { return !C.ENEMIES[k].hero; }).sort());
+  assert.deepEqual(C.ENEMY_ORDER.slice().sort(), Object.keys(C.ENEMIES).sort());
   assert.equal(C.validFoes(['moth']), true);
   assert.equal(C.validFoes(['golem', 'golem', 'golem']), true);
   assert.equal(C.validFoes(['lull', 'slug', 'wisp']), true);

@@ -138,6 +138,7 @@ button.primary:hover { background: #f39652; }
 #screen .lineup { font-weight: bold; }
 #screen .lineup .empty { opacity: 0.4; }
 .roster.foes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 620px) { .roster.foes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .foe-card .tag { color: #ff6b6b; font-size: 1em; }
 .foe-card:disabled { opacity: 0.45; }
 .slots { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }

@@ -16,7 +16,7 @@ test('title screen shows on load with hints visible on first run', function () {
   assert.ok(JSON.parse(h.store['pulseParade.settings.v1']).hints === false);
 });
 
-test('perfect play wins all five waves', function () {
+test('perfect play wins all six waves', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();
@@ -43,7 +43,7 @@ test('perfect play wins all five waves', function () {
     }
   }
   assert.equal(h.game.mode, 'victory');
-  assert.equal(waves, 4);
+  assert.equal(waves, h.sandbox.Combat.WAVES.length - 1);
   assert.ok(phrases > 5);
   assert.equal(h.game.state.stats.miss, 0);
   assert.ok(h.els.screen.innerHTML.indexOf('THE MUSIC IS BACK') >= 0);
@@ -239,7 +239,7 @@ test('letting go of a hold early is a miss', function () {
 test('pressing a fake note hurts; leaving it dodges', function () {
   var h = boot();
   h.api.actions.start();
-  h.sandbox.Combat.startWave(h.game.state, 4);
+  h.sandbox.Combat.startWave(h.game.state, h.sandbox.Combat.WAVES.length - 1);
   h.key('x');
   var decoys = h.game.phrase.notes.filter(function (n) { return n.decoy; });
   assert.equal(decoys.length, 2);
@@ -339,7 +339,7 @@ test('clicking a hero during an ally pick picks them', function () {
 test('Lady Lull shifts her element after she attacks', function () {
   var h = boot();
   h.api.actions.start();
-  h.sandbox.Combat.startWave(h.game.state, 4);
+  h.sandbox.Combat.startWave(h.game.state, h.sandbox.Combat.WAVES.length - 1);
   var lull = h.game.state.enemies[0];
   assert.equal(lull.element, 'twang');
   h.key('x');
@@ -411,11 +411,11 @@ test('custom battle: pick a band, then 1 to 3 opponents, then fight', function (
   h.key('backspace');
   assert.equal(h.game.foes.length, 0);
   assert.ok(h.els.screen.innerHTML.indexOf('data-action="fight" disabled') >= 0);
-  h.key('5'); // Lady Lull
-  h.key('5'); // a second boss is refused
-  h.key('3');
-  h.key('3');
-  h.key('1'); // the lineup is full at 3
+  h.key('b'); // Lady Lull
+  h.key('b'); // a second boss is refused
+  h.key('-'); // Tremble Wisp: the same key as on the band select
+  h.key('-');
+  h.key('9'); // the lineup is full at 3
   assert.deepEqual(Array.from(h.game.foes), ['lull', 'wisp', 'wisp']);
   assert.ok(h.els.screen.innerHTML.indexOf('data-action="addfoe" data-id="moth" style="--c:#7d8bb0" disabled') >= 0);
   h.api.actions.dropfoe({ getAttribute: function () { return '0'; } });
@@ -558,4 +558,36 @@ test('dust can finish the band at the start of its turn', function () {
   h.playPhrase(0); // block everything perfectly
   for (var i = 0; i < 40 && h.game.mode !== 'defeat'; i++) h.wait(0.1);
   assert.equal(h.game.mode, 'defeat');
+});
+
+test('the opponent select offers all 12 characters plus the boss, with the band keys', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  var C = h.sandbox.Combat;
+  var html = h.els.screen.innerHTML;
+  assert.equal(C.ENEMY_ORDER.length, 13);
+  C.ENEMY_ORDER.forEach(function (type) { assert.ok(html.indexOf('data-id="' + type + '"') >= 0, type); });
+  assert.ok(html.indexOf('Also plays its W, E and R: Earthshaker') >= 0);
+  assert.ok(html.indexOf('ROLL') < 0 && html.indexOf('speeds up') >= 0); // Kettle's signature as a foe
+  h.key('backspace');
+  h.key('backspace');
+  h.key('1'); // Kettle, as on the band select
+  h.key('='); // Mute Golem
+  assert.deepEqual(Array.from(h.game.foes), ['kettle', 'golem']);
+});
+
+test('a custom battle against band members plays to a win with perfect play', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  h.game.foes = ['aria', 'baton', 'tamba'];
+  h.api.actions.fight();
+  for (var guard = 0; guard < 300 && h.game.mode !== 'victory'; guard++) {
+    if (h.game.mode === 'choose') h.key(h.game.state.sparks >= 4 ? 'r' : 'q');
+    if (h.game.mode === 'phrase') h.playPhrase(0);
+    else if (h.game.mode === 'between') h.wait(0.1);
+    else assert.notEqual(h.game.mode, 'defeat');
+  }
+  assert.equal(h.game.mode, 'victory');
 });

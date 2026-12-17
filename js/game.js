@@ -126,7 +126,7 @@
       '<h1>PULSE PARADE</h1>' +
       '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
       'The closer you land on the beat, the harder your heroes hit.</p>' +
-      '<div class="buttons"><button class="primary" data-action="select">Campaign<small>5 waves and the boss</small></button>' +
+      '<div class="buttons"><button class="primary" data-action="select">Campaign<small>' + (C.WAVES.length - 1) + ' waves and the boss</small></button>' +
       '<button data-action="custom">Custom battle<small>pick your band and your opponents</small></button>' +
       '<button data-action="calibrate">Calibrate timing</button></div>' +
       settingsHtml() +
@@ -199,6 +199,11 @@
     renderFoes();
   }
 
+  // The key that adds a foe: the band select's key for a band member, B for the boss.
+  function foeKey(type, i) {
+    return C.ENEMIES[type].boss ? 'B' : PICK_KEYS[i];
+  }
+
   function foeText(type) {
     var d = C.ENEMIES[type];
     return d.attack.tag.replace(/^[A-Z-]+: /, '');
@@ -214,10 +219,11 @@
       var off = full || (d.boss && hasBoss);
       return '<button class="hero-card foe-card' + (n ? ' on' : '') + '" data-action="addfoe" data-id="' + type + '" style="--c:' + d.color + '"' +
         (off ? ' disabled' : '') + '>' +
-        '<span class="num">' + (i + 1) + (n ? ' &times;' + n : '') + '</span><b>' + d.name + '</b>' +
+        '<span class="num">' + foeKey(type, i) + (n ? ' &times;' + n : '') + '</span><b>' + d.name + '</b>' +
         ' <i>' + (d.boss ? 'Boss, ' : '') + d.maxHp + ' HP, hits for ' + d.damage + '</i>' +
         '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
         '<span class="sk"><b class="tag">' + d.attack.name + '</b> ' + foeText(type) + '</span>' +
+        (d.kit ? '<span class="sk">Also plays its W, E and R: ' + C.HEROES[type].skills.ult.name + '</span>' : '') +
         (d.shifts ? '<span class="sk">Changes element after each attack</span>' : '') +
         '</button>';
     }).join('');
@@ -232,7 +238,7 @@
     showScreen(
       '<h2>Pick your opponents</h2>' +
       '<p class="mode-tag">Custom battle, step 2 of 2</p>' +
-      '<p>Add 1 to ' + C.MAX_FOES + ' foes (click or keys 1-' + C.ENEMY_ORDER.length + '; Backspace removes the last). One boss at most.</p>' +
+      '<p>Add 1 to ' + C.MAX_FOES + ' foes (click, or the key on the card; Backspace removes the last). One boss at most.</p>' +
       '<p class="lineup">' + band + ' vs</p>' +
       '<div class="slots">' + slots.join('') + '</div>' +
       '<div class="roster foes">' + cards + '</div>' +
@@ -1592,7 +1598,9 @@
       C.nextWave(game.state);
       hideScreen();
       startWaveMusic();
-      showBanner('Wave ' + (game.state.wave + 1), C.isLastWave(game.state) ? 'Lady Lull herself. At half health she changes the song' : 'More of the Hush');
+      var w = C.currentWave(game.state);
+      showBanner('Wave ' + (game.state.wave + 1), C.isLastWave(game.state) ? 'Lady Lull herself. At half health she changes the song'
+        : w.rivals ? 'Rival players, won over by the Hush. They use their whole kit' : 'More of the Hush');
       enterChoose();
     },
     retry: retryWave,
@@ -1672,7 +1680,8 @@
       return;
     }
     if (game.mode === 'foes') {
-      if (/^[1-9]$/.test(k)) addFoe(C.ENEMY_ORDER[parseInt(k, 10) - 1]);
+      var fi = C.ENEMY_ORDER.map(foeKey).map(function (x) { return x.toLowerCase(); }).indexOf(k);
+      if (fi >= 0) addFoe(C.ENEMY_ORDER[fi]);
       else if (k === 'backspace' || k === 'delete') { e.preventDefault(); dropFoe(game.foes.length - 1); }
       else if (k === 'r') randomFoes();
       return;
