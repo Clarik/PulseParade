@@ -712,11 +712,19 @@
 
   function offsetSec() { return settings.offsetMs / 1000; }
 
+  // Time on the chart: what the player hears now, moved by the calibration
+  // offset. Judging, the scrolling notes and the beat lines all use it, so a
+  // press made as a note crosses the line is judged on time.
+  function chartTime() { return music.audibleTime() - offsetSec(); }
+
+  // Where a note (or any chart time) sits on the highway at chart time t.
+  function timeX(time, t) { return HIT_X + (time - t) * SPEED; }
+
   function updatePhrase() {
     var p = game.phrase;
-    var now = music.audibleTime();
-    R.expireNotes(p.notes, now - offsetSec()).forEach(resolveNote);
-    R.updateHolds(p.notes, now - offsetSec()).forEach(resolveNote);
+    var now = chartTime();
+    R.expireNotes(p.notes, now).forEach(resolveNote);
+    R.updateHolds(p.notes, now).forEach(resolveNote);
     if (R.allJudged(p.notes) && now > p.end + 0.35) endPhrase();
   }
 
@@ -899,7 +907,8 @@
   function draw() {
     var nowMs = performance.now();
     var t = music.ctx ? music.audibleTime() : nowMs / 1000;
-    var pulse = beatPulse(t);
+    var ct = music.ctx ? chartTime() : t;
+    var pulse = beatPulse(ct);
 
     var bg = g.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#2b2045');
@@ -914,7 +923,7 @@
       game.state.heroes.forEach(function (h) { drawHero(h, nowMs, pulse); });
       game.state.enemies.forEach(function (e) { drawEnemy(e, nowMs, t); });
     }
-    drawHighway(t, pulse);
+    drawHighway(ct, pulse);
     drawFloaters(nowMs);
     drawJudgement(nowMs);
     drawBanner(nowMs);
@@ -1392,7 +1401,7 @@
       var first = Math.ceil((t - 0.2 - music.origin) / spb);
       for (var k = first; ; k++) {
         var bt = music.origin + k * spb;
-        var x = HIT_X + (bt - t) * SPEED;
+        var x = timeX(bt, t);
         if (x > hw.right) break;
         if (x < hw.left) continue;
         g.strokeStyle = k % 4 === 0 ? '#ffffff30' : '#ffffff14';
@@ -1420,10 +1429,10 @@
       // Draw later notes first so the next note is on top.
       game.phrase.notes.slice().reverse().forEach(function (n) {
         if (n.judged) return;
-        var x = HIT_X + (n.time - t) * SPEED;
+        var x = timeX(n.time, t);
         if (x > hw.right + 20) return;
         if (n.hold) {
-          var x2 = Math.min(hw.right, HIT_X + (n.endTime - t) * SPEED);
+          var x2 = Math.min(hw.right, timeX(n.endTime, t));
           if (n.holding) x = HIT_X;
           drawHoldBar(n, x, x2, LANE_Y[n.lane]);
         }
@@ -1727,5 +1736,6 @@
   requestAnimationFrame(frame);
 
   // Exposed for the smoke test and for poking around in the console.
-  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease };
+  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease,
+    chartTime: chartTime, timeX: timeX, HIT_X: HIT_X };
 })();

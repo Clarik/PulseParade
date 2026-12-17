@@ -80,6 +80,21 @@ test('late presses grade lower, and the offset setting corrects them', function 
   notes.forEach(function (n) { assert.equal(n.grade, 'perfect'); });
 });
 
+test('with an offset, a note is drawn on the hit line at the moment it is judged on time', function () {
+  var h = boot();
+  h.api.settings.offsetMs = 90;
+  h.api.actions.start();
+  h.sandbox.__frame();
+  h.key('q');
+  var note = h.game.phrase.notes[0];
+  // Move to the moment a press counts as dead on: 90 ms after the note's time.
+  h.advanceTo(note.time + 0.09);
+  assert.ok(Math.abs(h.api.chartTime() - note.time) < 1e-6);
+  assert.ok(Math.abs(h.api.timeX(note.time, h.api.chartTime()) - h.api.HIT_X) < 1e-6, 'note should sit on the hit line');
+  h.press(note.lane);
+  assert.equal(note.grade, 'perfect');
+});
+
 test('end turn starts the enemy phrase, blocks come back to the player', function () {
   var h = boot();
   h.api.actions.start();
