@@ -520,11 +520,13 @@ test('golem slams with a hold, wisp plays triplets, Lady Lull feints', function 
     { uid: 'lull2', type: 'lull', hp: 10, maxHp: 10 }];
   var notes = C.buildEnemyPhrase(calm(s));
   assert.equal(notes[0].hold, 2);
-  assert.ok(Math.abs(notes[1].beat - 3) < 1e-9);
-  assert.ok(Math.abs(notes[2].beat - (3 + 1 / 3)) < 1e-9);
-  assert.ok(Math.abs(notes[3].beat - (3 + 2 / 3)) < 1e-9);
+  // Each attack waits for the next half-bar: slam ends on beat 2, so the
+  // triplet starts on 4, and Lull's feint on 6.
+  assert.ok(Math.abs(notes[1].beat - 4) < 1e-9);
+  assert.ok(Math.abs(notes[2].beat - (4 + 1 / 3)) < 1e-9);
+  assert.ok(Math.abs(notes[3].beat - (4 + 2 / 3)) < 1e-9);
   var lull = notes.filter(function (n) { return n.attacker === 'lull2'; });
-  assert.equal(lull[0].beat, 5);
+  assert.equal(lull[0].beat, 6);
   assert.equal(lull.filter(function (n) { return n.decoy; }).length, 2);
 });
 
@@ -914,4 +916,21 @@ test('foe support moves: heal, shield and mirror, Stone Wall, Da Capo', function
   assert.ok(s.casts.some(function (c) { return c.type === 'encore-call' && c.id === s.enemies[1].uid; }));
   assert.equal(notes.filter(function (n) { return n.attacker === s.enemies[0].uid; }).length, 2 * feint);
   assert.equal(notes.filter(function (n) { return n.attacker === s.enemies[1].uid; }).length, 0);
+});
+
+test('every foe attack in a turn starts on a half-bar of the music', function () {
+  var attacks = 0;
+  for (var seed = 1; seed <= 30; seed++) {
+    for (var w = 0; w < C.WAVES.length; w++) {
+      var s = C.newGame(seed);
+      C.startWave(s, w);
+      s.foeSparks = 3;
+      C.buildEnemyPhrase(s).forEach(function (n) {
+        if (!n.tag) return; // the first note of each attack carries its tell
+        attacks++;
+        assert.equal(Math.floor(n.beat) % 2, 0, 'attack starts on beat ' + n.beat);
+      });
+    }
+  }
+  assert.ok(attacks > 300);
 });

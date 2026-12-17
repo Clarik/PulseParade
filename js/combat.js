@@ -778,7 +778,9 @@
         });
         end = Math.max(end, p.beat + (p.hold || 0));
       });
-      cursor += Math.ceil(end) + 1;
+      // Leave a beat of rest, then start the next attack on a half-bar so
+      // every attack lines up with the music's kick and snare.
+      cursor += 2 * Math.ceil((Math.ceil(end) + 1) / 2);
       // A shifting boss changes element after each attack (shown on screen).
       if (d.shifts) e.nextElement = nextElement(e.element);
     }
