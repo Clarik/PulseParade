@@ -95,6 +95,40 @@ test('with an offset, a note is drawn on the hit line at the moment it is judged
   assert.equal(note.grade, 'perfect');
 });
 
+test('a phrase schedules the drum of each real note on the music clock; fakes stay silent', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.__frame();
+  var ctx = h.ctx();
+  ctx.started.length = 0;
+  // Lady Lull's Feint has fakes in it.
+  h.game.state.enemies = [{ uid: 'lull0', type: 'lull', name: 'Lady Lull', hp: 500, maxHp: 500, element: 'boom' }];
+  h.key('x');
+  var notes = h.game.phrase.notes;
+  assert.ok(notes.some(function (n) { return n.decoy; }));
+  notes.forEach(function (n) {
+    var found = ctx.started.some(function (t) { return Math.abs(t - n.time) < 1e-9; });
+    assert.equal(found, !n.decoy, (n.decoy ? 'fake' : 'note') + ' at ' + n.time);
+  });
+  // A press on a note adds no second drum; a stray press still makes one.
+  var note = notes.filter(function (n) { return !n.decoy; })[0];
+  h.advanceTo(note.time);
+  ctx.started.length = 0;
+  h.press(note.lane);
+  assert.ok(note.judged || note.holding);
+  assert.equal(ctx.started.indexOf(ctx.currentTime), -1);
+});
+
+test('a stray press outside any note still plays a drum right away', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.__frame();
+  var ctx = h.ctx();
+  ctx.started.length = 0;
+  h.press('L');
+  assert.ok(ctx.started.indexOf(ctx.currentTime) >= 0);
+});
+
 test('end turn starts the enemy phrase, blocks come back to the player', function () {
   var h = boot();
   h.api.actions.start();

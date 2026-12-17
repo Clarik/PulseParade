@@ -59,10 +59,10 @@ test('scheduler fills the lookahead with steps on the beat grid', function () {
   assert.ok(Math.abs(origin - 0.12) < 1e-9);
   // Lookahead is 0.15 s from time 0, so only step 0 is due.
   assert.equal(m.step, 1);
-  m.ctx.currentTime = 1.0;
+  m.ctx.currentTime = 0.9;
   m.schedule();
-  // Steps up to time 1.15: origin + k*0.125 < 1.15 -> k <= 8
-  assert.equal(m.step, 9);
+  // Steps up to time 1.05: origin + k*0.125 < 1.05 -> k <= 7
+  assert.equal(m.step, 8);
   // Every sound starts exactly on a 16th-note grid point.
   m.ctx.started.forEach(function (s) {
     var k = (s.time - origin) / 0.125;
@@ -127,4 +127,32 @@ test('a stale output timestamp is ignored', function () {
   // Timestamp from before a long pause: would put the clock ~56 s ahead.
   m.ctx.getOutputTimestamp = function () { return { contextTime: 3.9, performanceTime: 4000 }; };
   assert.ok(Math.abs(m.audibleTime() - (4.0 - 0.02)) < 1e-9);
+});
+
+test('steps whose time has passed are dropped, not played late', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(120, 0);
+  m.ctx.started.length = 0;
+  m.ctx.currentTime = 2.0; // the page stalled for two seconds
+  m.schedule();
+  assert.ok(m.ctx.started.length > 0);
+  m.ctx.started.forEach(function (s) { assert.ok(s.time >= 1.99, 'late sound at ' + s.time); });
+});
+
+test('a chart hit is scheduled at its exact time, and never in the past', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.ctx.currentTime = 3;
+  m.chartHit('L', 3.75);
+  m.chartHit('R', 4.125);
+  var times = m.ctx.started.map(function (s) { return s.time; });
+  assert.ok(times.indexOf(3.75) >= 0);
+  assert.ok(times.indexOf(4.125) >= 0);
+  times.forEach(function (t) { assert.ok(t === 3.75 || t === 4.125); });
+  m.ctx.started.length = 0;
+  m.chartHit('L', 2.5);
+  assert.equal(m.ctx.started.length, 0);
 });

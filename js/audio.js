@@ -128,8 +128,11 @@
   Music.prototype.schedule = function () {
     if (!this.playing || this.ctx.state !== 'running') return;
     var until = this.ctx.currentTime + LOOKAHEAD;
+    var late = this.ctx.currentTime - 0.01;
     while (this.stepTime(this.step) < until) {
-      this.playStep(this.step, this.stepTime(this.step));
+      // A step whose time has already passed (the page stalled) is dropped:
+      // played now it would land off the beat.
+      if (this.stepTime(this.step) >= late) this.playStep(this.step, this.stepTime(this.step));
       this.step++;
     }
   };
@@ -237,7 +240,26 @@
     this.tone(accent ? 1760 : 1320, t, 0.25, 0.05, 'square', this.sfxBus);
   };
 
-  // Drum sound for a lane press, right now.
+  // The drum part of a chart note, scheduled ahead at its exact time t on
+  // the music clock, so a phrase always plays in time with the music.
+  // Left lane: a low tom. Right lane: a high rim click.
+  Music.prototype.chartHit = function (lane, t) {
+    if (!this.ctx || t < this.ctx.currentTime) return;
+    if (lane === 'L') {
+      var o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(200, t);
+      o.frequency.exponentialRampToValueAtTime(110, t + 0.14);
+      o.connect(this.env(this.sfxBus, t, 0.55, 0.2));
+      o.start(t); o.stop(t + 0.22);
+    } else {
+      this.noiseHit(t, 0.4, 0.07, 'bandpass', 2600, this.sfxBus);
+      this.tone(520, t, 0.12, 0.05, 'square', this.sfxBus);
+    }
+  };
+
+  // Drum sound for a lane press, right now (only for presses that hit no
+  // note: a note's own sound is already scheduled on the beat).
   Music.prototype.laneHit = function (lane) {
     if (!this.ctx) return;
     var t = this.ctx.currentTime;

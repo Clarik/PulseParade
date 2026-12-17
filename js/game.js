@@ -705,6 +705,9 @@
     var notes = R.scheduleNotes(pattern, start, music.bpm);
     music.tick(start - 2 * spb, false);
     music.tick(start - spb, false);
+    // The chart's own drum part plays on the music clock, on the beat. Fakes
+    // stay silent.
+    notes.forEach(function (n) { if (!n.decoy) music.chartHit(n.lane, n.time); });
     game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';
     showBanner(title, sub);
@@ -733,15 +736,15 @@
     game.padLit[lane] = performance.now();
     game.padHeld[lane] = true;
     if (!music.ctx) return;
-    music.laneHit(lane);
     if (game.mode === 'calibrate' && game.calib) {
+      music.laneHit(lane);
       game.calib.taps.push(music.perfToContext(perfMs));
       return;
     }
-    if (game.mode !== 'phrase') return;
+    if (game.mode !== 'phrase') { music.laneHit(lane); return; }
     var t = music.perfToContext(perfMs) - offsetSec();
     var note = R.judgePress(game.phrase.notes, lane, t);
-    if (!note) return;
+    if (!note) { music.laneHit(lane); return; }
     if (note.judged) resolveNote(note);
     else game.judgement = { grade: note.pressGrade, at: performance.now(), text: 'HOLD...' };
   }

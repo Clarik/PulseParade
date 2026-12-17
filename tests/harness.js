@@ -43,7 +43,11 @@ function param() {
   return { value: 0, setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} };
 }
 function audioNode() {
-  return { connect: function () {}, frequency: param(), gain: param(), start: function () {}, stop: function () {} };
+  var ctx = this && this.started ? this : null;
+  return {
+    connect: function () {}, frequency: param(), gain: param(), stop: function () {},
+    start: function (t) { if (ctx) ctx.started.push(t); }
+  };
 }
 
 function boot() {
@@ -55,6 +59,7 @@ function boot() {
     this.state = 'running';
     this.sampleRate = 8000;
     this.outputLatency = LATENCY;
+    this.started = []; // start times of every sound
     this.destination = audioNode();
     this.createGain = audioNode;
     this.createDynamicsCompressor = audioNode;
