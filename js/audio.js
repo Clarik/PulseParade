@@ -235,9 +235,19 @@
 
   // ---- Sound effects (played on the sfx bus) ----------------------------------
 
-  // Count-in tick before a phrase, scheduled at time t.
+  // The chord the music plays at time t, as MIDI notes (root position).
+  Music.prototype.chordAt = function (t) {
+    var bar = Math.floor((t - this.origin) / (this.secondsPerBeat() * 4) + 1e-6);
+    if (!this.playing || bar < 0) bar = 0;
+    var song = this.song;
+    return song.chords[bar % song.chords.length].map(function (c) { return song.root + c; });
+  };
+
+  // Count-in tick before a phrase, scheduled at time t: the chord's root,
+  // two octaves up, so it sits in the song's key.
   Music.prototype.tick = function (t, accent) {
-    this.tone(accent ? 1760 : 1320, t, 0.25, 0.05, 'square', this.sfxBus);
+    var root = this.chordAt(t)[0];
+    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.sfxBus);
   };
 
   // The drum part of a chart note, scheduled ahead at its exact time t on
@@ -253,8 +263,8 @@
       o.connect(this.env(this.sfxBus, t, 0.55, 0.2));
       o.start(t); o.stop(t + 0.22);
     } else {
+      // No pitch: a fixed tone here clashed with the key of most songs.
       this.noiseHit(t, 0.4, 0.07, 'bandpass', 2600, this.sfxBus);
-      this.tone(520, t, 0.12, 0.05, 'square', this.sfxBus);
     }
   };
 
@@ -267,18 +277,20 @@
     else this.snare(t, 0.45, this.sfxBus);
   };
 
-  // Short chime that rates a note.
+  // Short chime that rates a note, made from the chord playing right now so
+  // it is always in the song's key (blocks an octave lower).
   Music.prototype.gradeSound = function (grade, kind) {
     if (!this.ctx) return;
     var t = this.ctx.currentTime + 0.01;
-    var base = kind === 'block' ? 660 : 880;
+    var ch = this.chordAt(t);
+    var up = kind === 'block' ? 12 : 24;
     if (grade === 'perfect') {
-      this.tone(base * 1.5, t, 0.18, 0.25, 'sine', this.sfxBus);
-      this.tone(base * 2, t + 0.04, 0.12, 0.25, 'sine', this.sfxBus);
+      this.tone(midiToHz(ch[2] + up), t, 0.16, 0.25, 'sine', this.sfxBus);
+      this.tone(midiToHz(ch[0] + up + 12), t + 0.04, 0.11, 0.25, 'sine', this.sfxBus);
     } else if (grade === 'great') {
-      this.tone(base * 1.25, t, 0.14, 0.18, 'sine', this.sfxBus);
+      this.tone(midiToHz(ch[1] + up), t, 0.13, 0.18, 'sine', this.sfxBus);
     } else if (grade === 'good') {
-      this.tone(base, t, 0.1, 0.12, 'triangle', this.sfxBus);
+      this.tone(midiToHz(ch[0] + up), t, 0.1, 0.12, 'triangle', this.sfxBus);
     } else {
       this.noiseHit(t, 0.35, 0.18, 'lowpass', 500, this.sfxBus);
     }

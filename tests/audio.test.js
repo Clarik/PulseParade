@@ -25,7 +25,9 @@ function FakeContext() {
   this.outputLatency = 0.02;
   this.started = []; // {kind, time}
   function src(kind) {
-    return node({ start: function (t) { self.started.push({ kind: kind, time: t }); }, stop: function () {} });
+    var n = node({ stop: function () {} });
+    n.start = function (t) { self.started.push({ kind: kind, time: t, node: n }); };
+    return n;
   }
   this.createGain = function () { return node(); };
   this.createDynamicsCompressor = function () { return node(); };
@@ -155,4 +157,37 @@ test('a chart hit is scheduled at its exact time, and never in the past', functi
   m.ctx.started.length = 0;
   m.chartHit('L', 2.5);
   assert.equal(m.ctx.started.length, 0);
+});
+
+function pitchClass(hz) { return ((Math.round(69 + 12 * Math.log2(hz / 440)) % 12) + 12) % 12; }
+
+test('grade chimes and count-in ticks use the chord playing now, in every song', function () {
+  for (var song = 0; song < 5; song++) {
+    var sb = load({ value: 0 });
+    var m = new sb.Music();
+    m.init();
+    m.start(100, song);
+    for (var bar = 0; bar < 4; bar++) {
+      var t = m.origin + bar * 2.4 + 0.3; // inside each bar of the progression
+      m.ctx.currentTime = t;
+      m.ctx.started.length = 0;
+      ['perfect', 'great', 'good'].forEach(function (g) { m.gradeSound(g, 'hit'); m.gradeSound(g, 'block'); });
+      m.tick(t + 0.1, true);
+      m.tick(t + 0.2, false);
+      var chord = m.chordAt(t).map(function (n) { return ((n % 12) + 12) % 12; });
+      var oscs = m.ctx.started.filter(function (x) { return x.kind === 'osc'; });
+      assert.ok(oscs.length >= 6);
+      oscs.forEach(function (x) {
+        assert.ok(chord.indexOf(pitchClass(x.node.frequency.value)) >= 0, 'song ' + song + ' bar ' + bar + ': ' + x.node.frequency.value + ' Hz');
+      });
+    }
+  }
+});
+
+test('the right-lane chart drum has no pitch of its own', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.chartHit('R', 1);
+  assert.equal(m.ctx.started.filter(function (x) { return x.kind === 'osc'; }).length, 0);
 });
