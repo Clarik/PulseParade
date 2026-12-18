@@ -37,11 +37,12 @@
   var screenEl = document.getElementById('screen');
   var hintsEl = document.getElementById('hints');
   var hintsBtn = document.getElementById('hints-btn');
+  var muteBtn = document.getElementById('mute-btn');
   var padEls = document.querySelectorAll('.pad');
 
   var music = new window.Music();
   var settings = loadSettings();
-  music.setVolume(settings.volume);
+  applyAudio();
 
   var game = {
     mode: 'title',       // title | select | foes | calibrate | choose | phrase | between | waveclear | victory | defeat
@@ -68,10 +69,12 @@
   // ---- Settings -----------------------------------------------------------------
 
   function loadSettings() {
-    var s = { offsetMs: 0, volume: 0.8, hints: true, party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
+    var s = { offsetMs: 0, musicVolume: 0.8, sfxVolume: 0.9, muted: false, hints: true, party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
+      // Older saves had one volume for everything.
+      if (saved && 'volume' in saved && !('musicVolume' in saved)) s.musicVolume = s.sfxVolume = saved.volume;
       if (!C.validParty(s.party)) s.party = C.DEFAULT_PARTY.slice();
       if (!C.validFoes(s.foes)) s.foes = DEFAULT_FOES.slice();
     } catch (e) { /* storage blocked: use defaults */ }
@@ -87,10 +90,34 @@
       '<label for="offset">Timing offset</label>' +
       '<input id="offset" type="range" min="-200" max="200" step="5" value="' + settings.offsetMs + '">' +
       '<span id="offset-val">' + offsetLabel() + '</span>' +
-      '<label for="volume">Volume</label>' +
-      '<input id="volume" type="range" min="0" max="1" step="0.05" value="' + settings.volume + '">' +
-      '<span id="volume-val">' + Math.round(settings.volume * 100) + '%</span>' +
+      volumeRow('music', 'Music', settings.musicVolume) +
+      volumeRow('sfx', 'Effects', settings.sfxVolume) +
+      '<label for="muted">Mute (M)</label>' +
+      '<input id="muted" type="checkbox"' + (settings.muted ? ' checked' : '') + '>' +
+      '<span></span>' +
       '</div>';
+  }
+
+  function volumeRow(id, label, v) {
+    return '<label for="' + id + '-vol">' + label + '</label>' +
+      '<input id="' + id + '-vol" type="range" min="0" max="1" step="0.05" value="' + v + '">' +
+      '<span id="' + id + '-vol-val">' + Math.round(v * 100) + '%</span>';
+  }
+
+  function applyAudio() {
+    music.setLevels(settings.musicVolume, settings.sfxVolume, settings.muted);
+    if (muteBtn) {
+      muteBtn.textContent = settings.muted ? '\u{1F507}' : '\u{1F50A}';
+      muteBtn.title = (settings.muted ? 'Sound off' : 'Sound on') + ' (M to toggle)';
+    }
+  }
+
+  function setMuted(on) {
+    settings.muted = on;
+    applyAudio();
+    saveSettings();
+    var box = document.getElementById('muted');
+    if (box) box.checked = on;
   }
 
   function offsetLabel() {
@@ -1687,15 +1714,20 @@
     if (e.target.id === 'offset') {
       settings.offsetMs = parseInt(e.target.value, 10);
       document.getElementById('offset-val').textContent = offsetLabel();
-    } else if (e.target.id === 'volume') {
-      settings.volume = parseFloat(e.target.value);
-      music.setVolume(settings.volume);
-      document.getElementById('volume-val').textContent = Math.round(settings.volume * 100) + '%';
+    } else if (e.target.id === 'music-vol' || e.target.id === 'sfx-vol') {
+      var key = e.target.id === 'music-vol' ? 'musicVolume' : 'sfxVolume';
+      settings[key] = parseFloat(e.target.value);
+      applyAudio();
+      document.getElementById(e.target.id + '-val').textContent = Math.round(settings[key] * 100) + '%';
     }
     saveSettings();
   });
 
   hintsBtn.addEventListener('click', function () { setHints(hintsEl.classList.contains('hidden')); });
+  screenEl.addEventListener('change', function (e) {
+    if (e.target.id === 'muted') setMuted(e.target.checked);
+  });
+  if (muteBtn) muteBtn.addEventListener('click', function () { setMuted(!settings.muted); });
 
   padEls.forEach(function (el) {
     el.addEventListener('pointerdown', function (e) {
@@ -1734,6 +1766,7 @@
     var k = e.key.toLowerCase();
     if (KEY_LANES[k]) { e.preventDefault(); onPress(KEY_LANES[k], e.timeStamp); return; }
     if (k === 'h') { setHints(hintsEl.classList.contains('hidden')); return; }
+    if (k === 'm') { setMuted(!settings.muted); return; }
     if (k === 'escape' && game.allyPick && game.mode === 'choose' && !game.paused) { cancelAlly(); return; }
     if (k === 'escape' || k === 'p') { if (game.paused) resume(); else pause(); return; }
     if (k === 'enter' && !screenEl.classList.contains('hidden')) {
@@ -1789,6 +1822,6 @@
   requestAnimationFrame(frame);
 
   // Exposed for the smoke test and for poking around in the console.
-  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease,
+  window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease, setMuted: setMuted,
     chartTime: chartTime, timeX: timeX, HIT_X: HIT_X, focusCard: focusCard };
 })();

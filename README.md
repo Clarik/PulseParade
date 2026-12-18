@@ -36,7 +36,8 @@ The title screen has two ways to play:
 | **Left / Right** | Change target (or click an enemy) |
 | **Enter** | Play a heal or cue on the picked bandmate (or press its key again) |
 | **X** | End turn early |
-| **Esc** / **P** | Pause (settings are there too) |
+| **Esc** / **P** | Pause (settings are there too: timing offset, music volume, effects volume, mute) |
+| **M** or the speaker button | Mute or unmute all sound (saved, like every setting) |
 | **H** or **?** button | Show or hide the controls panel |
 | **Enter** | Confirm on title and result screens |
 

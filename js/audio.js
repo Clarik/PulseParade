@@ -54,7 +54,7 @@
     this.origin = 0;
     this.step = 0;
     this.song = SONGS[0];
-    this.volume = 0.8;
+    this.levels = { music: 0.8, sfx: 0.9, muted: false };
     this.lead = null; // { from, to }: a chart plays the melody, the arpeggio rests
   }
 
@@ -70,14 +70,12 @@
     var comp = ctx.createDynamicsCompressor();
     comp.connect(ctx.destination);
     this.master = ctx.createGain();
-    this.master.gain.value = this.volume;
     this.master.connect(comp);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = 0.55;
     this.musicBus.connect(this.master);
     this.sfxBus = ctx.createGain();
-    this.sfxBus.gain.value = 0.9;
     this.sfxBus.connect(this.master);
+    this.applyLevels();
     // One second of white noise, reused by drums.
     var len = ctx.sampleRate;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -85,9 +83,19 @@
     for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
   };
 
-  Music.prototype.setVolume = function (v) {
-    this.volume = v;
-    if (this.master) this.master.gain.value = v;
+  // Music and sound effects (the notes you play, ticks, misses) each 0..1,
+  // and a mute over both. Kept until the context exists, then applied.
+  Music.prototype.setLevels = function (music, sfx, muted) {
+    this.levels = { music: music, sfx: sfx, muted: !!muted };
+    this.applyLevels();
+  };
+
+  Music.prototype.applyLevels = function () {
+    if (!this.master) return;
+    var l = this.levels;
+    this.master.gain.value = l.muted ? 0 : 1;
+    this.musicBus.gain.value = 0.45 * l.music;
+    this.sfxBus.gain.value = 0.8 * l.sfx;
   };
 
   // ---- Clock --------------------------------------------------------------

@@ -16,6 +16,36 @@ test('title screen shows on load with hints visible on first run', function () {
   assert.ok(JSON.parse(h.store['pulseParade.settings.v1']).hints === false);
 });
 
+test('M mutes and unmutes anywhere; music and effects volumes are separate and saved', function () {
+  var h = boot();
+  var m = h.api.music;
+  h.api.actions.start(); // the audio context starts on the first press
+  assert.equal(m.master.gain.value, 1);
+  h.key('m');
+  assert.equal(m.master.gain.value, 0);
+  assert.equal(JSON.parse(h.store['pulseParade.settings.v1']).muted, true);
+  assert.ok(h.els['mute-btn'].title.indexOf('off') >= 0);
+  h.key('x'); // still muted in battle; M works there too
+  h.key('m');
+  assert.equal(m.master.gain.value, 1);
+  h.api.settings.musicVolume = 0.5;
+  h.api.settings.sfxVolume = 0;
+  h.api.setMuted(false);
+  assert.ok(Math.abs(m.musicBus.gain.value - 0.45 * 0.5) < 1e-9);
+  assert.equal(m.sfxBus.gain.value, 0);
+  var saved = JSON.parse(h.store['pulseParade.settings.v1']);
+  assert.equal(saved.musicVolume, 0.5);
+  assert.equal(saved.sfxVolume, 0);
+  // Title and pause screens both have the controls.
+  var h2 = boot({ 'pulseParade.settings.v1': JSON.stringify({ volume: 0.3, muted: true }) });
+  assert.ok(h2.els.screen.innerHTML.indexOf('id="music-vol"') >= 0 && h2.els.screen.innerHTML.indexOf('id="muted" type="checkbox" checked') >= 0);
+  assert.equal(h2.api.settings.musicVolume, 0.3); // an older single volume carries over
+  assert.equal(h2.api.settings.sfxVolume, 0.3);
+  h2.api.actions.start();
+  h2.key('escape');
+  assert.ok(h2.els.screen.innerHTML.indexOf('id="sfx-vol"') >= 0);
+});
+
 test('perfect play wins all six waves', function () {
   var h = boot();
   h.api.actions.start();

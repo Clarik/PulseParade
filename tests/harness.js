@@ -51,7 +51,7 @@ function audioNode() {
   return n;
 }
 
-function boot() {
+function boot(saved) {
   var perf = { now: 0 };
   var ctxRef = {};
   function FakeAudioContext() {
@@ -76,7 +76,7 @@ function boot() {
   var pads = [fakeElement('padL'), fakeElement('padR')];
   pads[0].setAttribute('data-lane', 'L');
   pads[1].setAttribute('data-lane', 'R');
-  var store = {};
+  var store = saved || {};
   var sandbox = {
     performance: { now: function () { return perf.now; } },
     AudioContext: FakeAudioContext,
