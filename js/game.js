@@ -757,16 +757,18 @@
   function startPhrase(pattern, kind, title, sub) {
     var now = music.audibleTime();
     var spb = music.secondsPerBeat();
-    // Start on a half-bar of the music, far enough ahead for notes to scroll in.
-    var start = R.nextBeatAfter(now, music.origin, music.bpm, APPROACH + 0.15, 2);
+    // Start on the next bar of the music, far enough ahead for notes to scroll in.
+    var start = R.nextBeatAfter(now, music.origin, music.bpm, APPROACH + 0.15, 4);
     var notes = R.scheduleNotes(pattern, start, music.bpm);
     music.tick(start - 2 * spb, false);
     music.tick(start - spb, false);
-    // The chart plays as part of the song, on the music clock: each real
-    // note's drum plus a chord tone on the character's instrument, while the
-    // background arpeggio rests. Fakes stay silent.
+    // The skill slot's own soundtrack takes over from the loop for the bars
+    // the chart needs (the foes' turn has one too), and the chart is its
+    // melody: each real note plays its drum and a chord tone on the
+    // character's instrument, on the music clock. Fakes stay silent.
+    var beats = (R.lastTime(notes) - start) / spb;
+    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)));
     var steps = { L: 0, R: 0 };
-    music.setLead(start - 0.01, R.lastTime(notes) + 0.05);
     notes.forEach(function (n) {
       if (n.decoy) return;
       var hold = n.hold ? n.endTime - n.time : 0;

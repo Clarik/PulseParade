@@ -149,7 +149,7 @@ test('a phrase schedules the drum of each real note on the music clock; fakes st
   assert.equal(ctx.started.indexOf(ctx.currentTime), -1);
 });
 
-test('a skill plays as a melody in the song: each note gets a chord tone, and the arpeggio rests', function () {
+test('a skill gets its slot soundtrack from the next bar, and each note is a chord tone of it', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();
@@ -164,7 +164,13 @@ test('a skill plays as a melody in the song: each note gets a chord tone, and th
     var pc = ((Math.round(69 + 12 * Math.log2(tones[0].node.frequency.value / 440)) % 12) + 12) % 12;
     assert.ok(chord.indexOf(pc) >= 0, 'note at ' + n.time + ' is in the chord');
   });
-  assert.ok(music.lead.from <= notes[0].time && music.lead.to >= notes[notes.length - 1].time);
+  // Rumble is a Skill 1: its soundtrack starts on the bar line where the chart does.
+  var part = music.parts[music.parts.length - 1];
+  assert.equal(part.style, 'skill1');
+  var stepLen = music.secondsPerBeat() / 4;
+  assert.ok(Math.abs(music.origin + part.step0 * stepLen - notes[0].time) < 1e-6);
+  assert.equal(part.step0 % 16, 0);
+  assert.ok(music.origin + (part.step0 + part.steps) * stepLen > notes[notes.length - 1].time);
 });
 
 test('a stray press outside any note still plays a drum right away', function () {

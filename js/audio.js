@@ -42,6 +42,37 @@
     foe: { type: 'square', oct: -12, decay: 0.25, vol: 0.09, filter: 900 }
   };
 
+  // Short soundtracks that take over from the battle loop while a phrase
+  // plays, one per skill slot (every character's Skill 1 uses the same
+  // one) and one for the foes' turn. Each is a bar recipe of 16 steps:
+  // which steps get kick, snare, hats, bass and a chord stab. chords picks
+  // the song's chords by number, one per bar, in turn (minor: the foes'
+  // own two chords instead). A list of lists changes the pattern per bar.
+  var EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14];
+  var ALL16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  var STYLES = {
+    // March: straight and square, the easiest to follow.
+    basic: { chords: [0, 3], kick: [0, 8], snare: [4, 12], hat: EIGHTHS, bass: [0, 4, 8, 12], stab: [0] },
+    // Shuffle: kicks and bass push ahead of the beat.
+    skill1: { chords: [1, 2], kick: [0, 6, 10], snare: [4, 12], hat: [2, 6, 10, 14], bass: [0, 3, 6, 10, 14], stab: [0, 6] },
+    // Drive: four on the floor, sixteenth hats, eighth-note bass.
+    skill2: { chords: [2, 3], kick: [0, 4, 8, 12], snare: [4, 12, 15], hat: ALL16, bass: EIGHTHS, stab: [0, 10] },
+    // Anthem: a crash and a wide chord, then everything doubles up.
+    ult: {
+      chords: [0, 3, 2, 3], crash: true, hat: [EIGHTHS, ALL16],
+      kick: [[0, 10], [0, 4, 8, 12]], snare: [[8], [4, 12, 13, 14, 15]],
+      bass: [[0, 10], EIGHTHS], stab: [[0], [0, 8]], longPad: true
+    },
+    // Hush: the foes' turn, in a minor key, heavy and sparse.
+    foe: { minor: true, kick: [0, 7, 8], snare: [12], hat: [4, 12], bass: [0, 7, 8], stab: [0], longPad: true }
+  };
+  var FOE_CHORDS = [[0, 3, 7], [-4, 0, 3]];
+
+  function perBar(x, bar) {
+    if (!x) return [];
+    return Array.isArray(x[0]) ? x[bar % x.length] : x;
+  }
+
   function Music() {
     this.ctx = null;
     this.master = null;
@@ -55,7 +86,7 @@
     this.step = 0;
     this.song = SONGS[0];
     this.levels = { music: 0.8, sfx: 0.9, muted: false };
-    this.lead = null; // { from, to }: a chart plays the melody, the arpeggio rests
+    this.parts = []; // phrase soundtracks: { step0, steps, style } on the step grid
   }
 
   // Must be called from a click or key press (browsers block audio before that).
@@ -136,7 +167,7 @@
     this.song = SONGS[songIndex % SONGS.length];
     this.origin = this.ctx.currentTime + 0.12;
     this.step = 0;
-    this.lead = null;
+    this.parts = [];
     this.playing = true;
     var self = this;
     this.timer = setInterval(function () { self.schedule(); }, TICK_MS);
@@ -165,8 +196,46 @@
     }
   };
 
-  // One 16th-note step of the groove.
+  // The phrase soundtrack playing at a step, if any.
+  Music.prototype.partAt = function (step) {
+    for (var i = 0; i < this.parts.length; i++) {
+      var p = this.parts[i];
+      if (step >= p.step0 && step < p.step0 + p.steps) return p;
+    }
+    return null;
+  };
+
+  // Hand `bars` bars starting at time `from` (a bar line) to a phrase
+  // soundtrack. The loop comes back on the bar after.
+  Music.prototype.playPart = function (style, from, bars) {
+    var step0 = Math.round((from - this.origin) / (this.secondsPerBeat() / 4));
+    var keep = this.step - 64;
+    this.parts = this.parts.filter(function (p) { return p.step0 + p.steps > keep && p.step0 < step0; });
+    // A new phrase cuts short any soundtrack still running at its start.
+    this.parts.forEach(function (p) { p.steps = Math.min(p.steps, step0 - p.step0); });
+    this.parts.push({ step0: step0, steps: bars * 16, style: STYLES[style] ? style : 'basic' });
+  };
+
+  // The chord (as numbers into the song's chord list, or explicit) at a step.
+  Music.prototype.chordOfStep = function (step) {
+    var song = this.song, root = song.root;
+    var part = this.partAt(step);
+    var bar = Math.floor(step / 16);
+    var c;
+    if (part) {
+      var st = STYLES[part.style];
+      var pb = Math.floor((step - part.step0) / 16);
+      c = st.minor ? FOE_CHORDS[pb % FOE_CHORDS.length] : song.chords[st.chords[pb % st.chords.length] % song.chords.length];
+    } else {
+      c = song.chords[((bar % song.chords.length) + song.chords.length) % song.chords.length];
+    }
+    return c.map(function (x) { return root + x; });
+  };
+
+  // One 16th-note step: the battle loop, or the phrase soundtrack over it.
   Music.prototype.playStep = function (step, t) {
+    var part = this.partAt(step);
+    if (part) { this.playPartStep(part, step, t); return; }
     var s = step % 16;
     var bar = Math.floor(step / 16);
     var chord = this.song.chords[bar % this.song.chords.length];
@@ -178,12 +247,31 @@
     if (s % 4 === 0 || s === 14) this.bass(midiToHz(root - 24 + chord[0]), t, this.secondsPerBeat() * 0.45);
     // Bell-like arpeggio, sparse so the beat stays clear.
     var arp = [0, 1, 2, 1, 0, 2, 1, 2];
-    var leading = this.lead && t >= this.lead.from && t <= this.lead.to;
-    if (s % 2 === 0 && !leading) {
+    if (s % 2 === 0) {
       var n = chord[arp[(s / 2) % arp.length]];
       this.pluck(midiToHz(root + 12 + n), t, 0.06);
     }
     if (s === 0) this.pad(chord.map(function (c) { return midiToHz(root + c); }), t, this.secondsPerBeat() * 3.8);
+  };
+
+  // A step of a phrase soundtrack. No melody of its own: the chart is the
+  // melody, played on the character's instrument (see chartNote).
+  Music.prototype.playPartStep = function (part, step, t) {
+    var st = STYLES[part.style];
+    var local = step - part.step0;
+    var s = local % 16, bar = Math.floor(local / 16);
+    var chord = this.chordOfStep(step);
+    var spb = this.secondsPerBeat();
+    function on(x) { return perBar(x, bar).indexOf(s) >= 0; }
+    if (st.crash && local === 0) this.noiseHit(t, 0.22, 1.4, 'highpass', 5000);
+    if (on(st.kick)) this.kick(t, 0.9);
+    if (on(st.snare)) this.snare(t, s > 12 && part.style === 'ult' ? 0.3 : 0.5);
+    if (on(st.hat)) this.hat(t, s % 4 === 0 ? 0.1 : 0.14);
+    if (on(st.bass)) this.bass(midiToHz(chord[0] - 24), t, spb * 0.4);
+    if (on(st.stab)) {
+      var len = st.longPad && s === 0 ? spb * 3.8 : spb * 0.9;
+      this.pad(chord.map(function (m) { return midiToHz(m); }), t, len);
+    }
   };
 
   // ---- Instruments ------------------------------------------------------------
@@ -264,12 +352,12 @@
 
   // ---- Sound effects (played on the sfx bus) ----------------------------------
 
-  // The chord the music plays at time t, as MIDI notes (root position).
+  // The chord the music plays at time t, as MIDI notes (root position):
+  // the battle loop's, or the phrase soundtrack's while one plays.
   Music.prototype.chordAt = function (t) {
-    var bar = Math.floor((t - this.origin) / (this.secondsPerBeat() * 4) + 1e-6);
-    if (!this.playing || bar < 0) bar = 0;
-    var song = this.song;
-    return song.chords[bar % song.chords.length].map(function (c) { return song.root + c; });
+    if (!this.playing) return this.song.chords[0].map(function (c) { return this.song.root + c; }, this);
+    var step = Math.floor((t - this.origin) / (this.secondsPerBeat() / 4) + 1e-6);
+    return this.chordOfStep(Math.max(0, step));
   };
 
   // Count-in tick before a phrase, scheduled at time t: the chord's root,
@@ -295,12 +383,6 @@
       // No pitch: a fixed tone here clashed with the key of most songs.
       this.noiseHit(t, 0.3, 0.07, 'bandpass', 2600, this.sfxBus);
     }
-  };
-
-  // While a phrase plays (from..to on the music clock), its chart is the
-  // melody: the background arpeggio rests so the two never cross.
-  Music.prototype.setLead = function (from, to) {
-    this.lead = { from: from, to: to };
   };
 
   // The MIDI note a chart note plays: a tone of the chord under it, low for

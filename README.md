@@ -61,9 +61,17 @@ for mouse and touch.
    - Basic charts are eighth notes with an off-beat or two. Skill 1 adds
      more off-beats, Skill 2 and the Ultimate add quick sixteenth notes and
      triplets that swap between F and J, so they are the hardest to land.
-   - Each note's drum (a low tom on F, a rim click on J) plays on the
-     music's beat by itself, so the phrase always sits in the groove. Your
-     key press sounds a drum only when it hits no note.
+   - Every phrase starts on the next bar and gets its own short soundtrack
+     in place of the battle loop: a straight march for Basic, a shuffle for
+     Skill 1, a driving four-on-the-floor for Skill 2, a crash and a big
+     double-time anthem for the Ultimate (the same for every character),
+     and a heavy minor groove for the foes' turn. The loop comes back on the
+     bar after.
+   - The chart is the soundtrack's melody: each note plays on the beat by
+     itself, a drum (low tom on F, rim click on J) and a chord tone on the
+     character's own instrument. Your key press makes no sound when it hits
+     a note (a sound at the press would reach the speakers late); a miss
+     thuds, and a press that hits no note plays its drum.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
    Skill 1 earn 1 Spark when at least 25% of their notes are Great or Perfect
    and 2 at 75%. Good hits do damage but earn no Sparks.

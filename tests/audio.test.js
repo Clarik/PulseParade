@@ -215,20 +215,51 @@ test('a chart note plays the character\'s instrument on a tone of the chord unde
   assert.ok(golem[0].node.frequency.value < reed[0].node.frequency.value); // golem plays low
 });
 
-test('while a chart leads, the background arpeggio rests', function () {
+test('a skill slot soundtrack takes over for its bars, then the loop comes back', function () {
   var sb = load({ value: 0 });
   var m = new sb.Music();
   m.init();
-  m.start(120, 0); // 16th = 0.125 s
-  m.setLead(m.origin + 1, m.origin + 2);
+  m.start(120, 0); // 16th = 0.125 s, bar = 2 s
+  var bar = 2;
+  m.playPart('skill2', m.origin + bar, 1); // the second bar
   m.ctx.started.length = 0;
   m.step = 0;
-  var until = m.origin + 3;
-  while (m.stepTime(m.step) < until) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
+  while (m.stepTime(m.step) < m.origin + 3 * bar) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
+  function inPart(x) { return x.time >= m.origin + bar - 1e-9 && x.time < m.origin + 2 * bar - 1e-9; }
   var plucks = m.ctx.started.filter(function (x) {
     return x.kind === 'osc' && x.node.type === 'triangle' && x.node.frequency.value > 300;
   });
-  assert.ok(plucks.length >= 6); // eighths before and after the second in the middle
-  plucks.forEach(function (x) { assert.ok(x.time < m.origin + 1 || x.time > m.origin + 2, 'pluck at ' + x.time); });
-  assert.ok(plucks.some(function (x) { return x.time > m.origin + 2; }));
+  assert.ok(plucks.length >= 12); // the loop's arpeggio, before and after
+  plucks.forEach(function (x) { assert.ok(!inPart(x), 'loop arpeggio inside the phrase at ' + x.time); });
+  // The Skill 2 soundtrack: a kick on every beat of its bar.
+  var kicks = m.ctx.started.filter(function (x) { return x.kind === 'osc' && x.node.type === '' && inPart(x); });
+  assert.equal(kicks.length, 4);
+  // Its chord is its own (the song's third chord), and chordAt reports it.
+  var expect = Array.from(m.song.chords[2], function (c) { return m.song.root + c; });
+  assert.deepEqual(Array.from(m.chordAt(m.origin + bar + 0.5)), expect);
+  // After it, the loop's own chord for that bar (the third bar: chord 2).
+  assert.deepEqual(Array.from(m.chordAt(m.origin + 2 * bar + 0.5)), expect);
+  assert.deepEqual(Array.from(m.chordAt(m.origin + 0.5)), Array.from(m.song.chords[0], function (c) { return m.song.root + c; }));
+});
+
+test('every slot has its own soundtrack, and the foes have a minor one', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(120, 0);
+  var seen = {};
+  ['basic', 'skill1', 'skill2', 'ult', 'foe'].forEach(function (style, i) {
+    var from = m.origin + 2 * (2 * i + 1);
+    m.playPart(style, from, 2);
+    m.ctx.started.length = 0;
+    m.step = Math.round((from - m.origin) / 0.125);
+    for (var k = 0; k < 32; k++) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
+    var sig = m.ctx.started.map(function (x) { return Math.round((x.time - from) * 8) + x.kind + x.node.type; }).join(',');
+    seen[sig] = style;
+    if (style === 'foe') {
+      var ch = m.chordAt(from + 0.1);
+      assert.equal(ch[1] - ch[0], 3); // a minor third
+    }
+  });
+  assert.equal(Object.keys(seen).length, 5);
 });
