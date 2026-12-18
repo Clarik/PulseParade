@@ -26,8 +26,8 @@ The title screen has two ways to play:
 | --- | --- |
 | **F** (or D) | Left lane note (orange). Keep holding for long notes |
 | **J** (or K) | Right lane note (blue). Keep holding for long notes |
-| **1-9, 0, -, =** | Pick heroes on the band select screen (the key is on each card) |
-| **1-9, 0, -, =, B** | Add opponents on the custom battle screen: the same key as on the band select, **B** for the boss (**Backspace** removes the last, **R** random) |
+| **1-9, 0, -, =** | Pick heroes on the band select screen (the key is on each card). Point at a card, or pick it, to see its four moves under the roster |
+| **1-9, 0, -, =, B** | Add opponents on the custom battle screen: the same key as on the band select, **B** for the boss (**Backspace** removes the last, **R** random). Hover a card for its HP and damage |
 | **1 2 3** | Pick the hero in that place |
 | **Q** | Basic (free, earns up to 2 Sparks) |
 | **W** | Skill 1 (1 Spark, earns up to 2) |

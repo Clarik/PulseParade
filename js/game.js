@@ -147,19 +147,18 @@
     renderSelect();
   }
 
+  // A card says only who a character is; the panel under the roster gives
+  // the four moves of the one you point at (or picked last).
   function renderSelect() {
     var cards = C.ROSTER.map(function (id, i) {
       var h = C.HEROES[id];
       var on = game.pick.indexOf(id) >= 0;
       var el = C.ELEMENTS[h.element];
-      var skills = C.SKILL_KEYS.map(function (key) {
-        var sk = h.skills[key];
-        return '<span class="sk">' + SKILL_LETTER[key] + ' ' + sk.name + costHtml(sk) + ': ' + skillText(sk) + '</span>';
-      }).join('');
-      return '<button class="hero-card' + (on ? ' on' : '') + '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
-        '<span class="num">' + (PICK_KEYS[i] || '') + '</span><b>' + h.name + '</b> <i>' + h.role + ', ' + h.maxHp + ' HP</i>' +
+      return '<button class="hero-card' + (on ? ' on' : '') + (id === selectFocus() ? ' focus' : '') +
+        '" data-action="pick" data-id="' + id + '" style="--c:' + h.color + '">' +
+        '<span class="num">' + (PICK_KEYS[i] || '') + '</span><b>' + h.name + '</b>' +
         '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
-        '<span class="blurb">' + h.blurb + '</span>' + skills + '</button>';
+        '<span class="tag">' + h.tag + '</span></button>';
     }).join('');
     var ready = game.pick.length === C.PARTY_SIZE;
     var band = game.pick.map(function (id) {
@@ -177,14 +176,38 @@
       '<p class="lineup">Your band: ' + band.join(' &middot; ') + '</p>' +
       '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
+      '<div class="detail">' + heroDetail(selectFocus()) + '</div>' +
       '<div class="buttons">' + next + '<button data-action="title">Back</button></div>'
     );
+  }
+
+  function selectFocus() {
+    return game.focus || game.pick[game.pick.length - 1] || C.ROSTER[0];
+  }
+
+  // One line per move: key, name, cost, what it does.
+  function heroDetail(id) {
+    var h = C.HEROES[id];
+    var lines = C.SKILL_KEYS.map(function (key) {
+      var sk = h.skills[key];
+      var cost = sk.cost ? ' <small>' + sk.cost + ' Spark' + (sk.cost > 1 ? 's' : '') + '</small>' : '';
+      return '<li><b>' + SKILL_LETTER[key] + '</b> ' + sk.name + cost + ': ' + skillText(sk) + '</li>';
+    }).join('');
+    return '<p><b style="color:' + h.color + '">' + h.name + '</b>, ' + h.role.toLowerCase() + ', ' + h.maxHp + ' HP</p><ul>' + lines + '</ul>';
+  }
+
+  // Pointing at a card shows its moves.
+  function focusCard(id) {
+    if (game.mode !== 'select' || !C.HEROES[id] || game.focus === id) return;
+    game.focus = id;
+    renderSelect();
   }
 
   function togglePick(id) {
     var i = game.pick.indexOf(id);
     if (i >= 0) game.pick.splice(i, 1);
     else if (game.pick.length < C.PARTY_SIZE) game.pick.push(id);
+    game.focus = id;
     renderSelect();
   }
 
@@ -209,6 +232,15 @@
     return d.attack.tag.replace(/^[A-Z-]+: /, '');
   }
 
+  // The longer story of a foe, shown when you hover its card.
+  function foeTitle(type) {
+    var d = C.ENEMIES[type];
+    var t = d.maxHp + ' HP, hits for ' + d.damage;
+    if (d.kit) t += '. Also plays its W, E and R: ' + C.HEROES[type].skills.ult.name;
+    if (d.shifts) t += '. Changes element after each attack';
+    return t;
+  }
+
   function renderFoes() {
     var full = game.foes.length >= C.MAX_FOES;
     var hasBoss = game.foes.some(function (f) { return C.ENEMIES[f].boss; });
@@ -218,13 +250,11 @@
       var n = game.foes.filter(function (f) { return f === type; }).length;
       var off = full || (d.boss && hasBoss);
       return '<button class="hero-card foe-card' + (n ? ' on' : '') + '" data-action="addfoe" data-id="' + type + '" style="--c:' + d.color + '"' +
-        (off ? ' disabled' : '') + '>' +
+        (off ? ' disabled' : '') +
+        ' title="' + foeTitle(type) + '">' +
         '<span class="num">' + foeKey(type, i) + (n ? ' &times;' + n : '') + '</span><b>' + d.name + '</b>' +
-        ' <i>' + (d.boss ? 'Boss, ' : '') + d.maxHp + ' HP, hits for ' + d.damage + '</i>' +
         '<span class="elem" style="--e:' + el.color + '">' + el.name + '</span>' +
-        '<span class="sk"><b class="tag">' + d.attack.name + '</b> ' + foeText(type) + '</span>' +
-        (d.kit ? '<span class="sk">Also plays its W, E and R: ' + C.HEROES[type].skills.ult.name + '</span>' : '') +
-        (d.shifts ? '<span class="sk">Changes element after each attack</span>' : '') +
+        '<span class="tag">' + (d.boss ? 'Boss: ' : '') + d.attack.name + ', ' + foeText(type) + '</span>' +
         '</button>';
     }).join('');
     var slots = [];
@@ -1648,6 +1678,11 @@
   screenEl.addEventListener('click', onActionClick);
   menuEl.addEventListener('click', onActionClick);
 
+  screenEl.addEventListener('mouseover', function (e) {
+    var el = e.target.closest && e.target.closest('[data-id]');
+    if (el) focusCard(el.getAttribute('data-id'));
+  });
+
   screenEl.addEventListener('input', function (e) {
     if (e.target.id === 'offset') {
       settings.offsetMs = parseInt(e.target.value, 10);
@@ -1755,5 +1790,5 @@
 
   // Exposed for the smoke test and for poking around in the console.
   window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease,
-    chartTime: chartTime, timeX: timeX, HIT_X: HIT_X };
+    chartTime: chartTime, timeX: timeX, HIT_X: HIT_X, focusCard: focusCard };
 })();

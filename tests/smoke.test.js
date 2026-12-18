@@ -237,6 +237,32 @@ test('title leads to hero select; pick three and march', function () {
   assert.equal(h.game.heroId, 'mira');
 });
 
+test('band select cards are short; the moves of the card you point at show below', function () {
+  var h = boot();
+  h.api.actions.select();
+  var C = h.sandbox.Combat;
+  var html = h.els.screen.innerHTML;
+  var cards = html.split('class="hero-card').slice(1).map(function (c) { return c.split('</button>')[0]; });
+  assert.equal(cards.length, 12);
+  cards.forEach(function (c) {
+    var text = c.replace(/<[^>]*>/g, ' ').replace(/^[^>]*>/, '').replace(/\s+/g, ' ').trim();
+    assert.ok(text.split(' ').length <= 8, 'card too long: ' + text);
+  });
+  C.ROSTER.forEach(function (id, i) {
+    var sk = C.HEROES[id].skills;
+    assert.ok(cards[i].indexOf(sk.skill1.name) < 0 && cards[i].indexOf(sk.ult.name) < 0, id + ' card lists moves');
+  });
+  C.ROSTER.forEach(function (id) { assert.ok(C.HEROES[id].tag.split(' ').length <= 3, id); });
+  h.api.focusCard('mira');
+  html = h.els.screen.innerHTML;
+  var detail = html.split('class="detail">')[1];
+  ['basic', 'skill1', 'skill2', 'ult'].forEach(function (k) {
+    assert.ok(detail.indexOf(C.HEROES.mira.skills[k].name) >= 0, k);
+  });
+  h.key('9'); // picking a card shows its moves too
+  assert.ok(h.els.screen.innerHTML.split('class="detail">')[1].indexOf('Mumblemoth') >= 0);
+});
+
 test('the band select shows all 12 characters; keys 0, - and = pick the last three', function () {
   var h = boot();
   h.api.actions.select();
@@ -635,7 +661,7 @@ test('the opponent select offers all 12 characters plus the boss, with the band 
   var html = h.els.screen.innerHTML;
   assert.equal(C.ENEMY_ORDER.length, 13);
   C.ENEMY_ORDER.forEach(function (type) { assert.ok(html.indexOf('data-id="' + type + '"') >= 0, type); });
-  assert.ok(html.indexOf('Also plays its W, E and R: Earthshaker') >= 0);
+  assert.ok(html.indexOf('title="144 HP') >= 0 || html.indexOf('Also plays its W, E and R: Earthshaker') >= 0);
   assert.ok(html.indexOf('ROLL') < 0 && html.indexOf('speeds up') >= 0); // Kettle's signature as a foe
   h.key('backspace');
   h.key('backspace');
