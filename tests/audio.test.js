@@ -161,7 +161,7 @@ test('a chart hit is scheduled at its exact time, and never in the past', functi
 
 function pitchClass(hz) { return ((Math.round(69 + 12 * Math.log2(hz / 440)) % 12) + 12) % 12; }
 
-test('grade chimes and count-in ticks use the chord playing now, in every song', function () {
+test('count-in ticks use the chord playing now, in every song; hits make no extra note', function () {
   for (var song = 0; song < 5; song++) {
     var sb = load({ value: 0 });
     var m = new sb.Music();
@@ -172,11 +172,15 @@ test('grade chimes and count-in ticks use the chord playing now, in every song',
       m.ctx.currentTime = t;
       m.ctx.started.length = 0;
       ['perfect', 'great', 'good'].forEach(function (g) { m.gradeSound(g, 'hit'); m.gradeSound(g, 'block'); });
+      assert.equal(m.ctx.started.length, 0, 'a hit plays nothing at the key press');
+      m.gradeSound('miss', 'hit');
+      assert.equal(m.ctx.started.filter(function (x) { return x.kind === 'osc'; }).length, 0);
+      m.ctx.started.length = 0;
       m.tick(t + 0.1, true);
       m.tick(t + 0.2, false);
       var chord = m.chordAt(t).map(function (n) { return ((n % 12) + 12) % 12; });
       var oscs = m.ctx.started.filter(function (x) { return x.kind === 'osc'; });
-      assert.ok(oscs.length >= 6);
+      assert.equal(oscs.length, 2);
       oscs.forEach(function (x) {
         assert.ok(chord.indexOf(pitchClass(x.node.frequency.value)) >= 0, 'song ' + song + ' bar ' + bar + ': ' + x.node.frequency.value + ' Hz');
       });

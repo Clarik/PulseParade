@@ -334,23 +334,13 @@
     else this.snare(t, 0.45, this.sfxBus);
   };
 
-  // Short chime that rates a note, made from the chord playing right now so
-  // it is always in the song's key (blocks an octave lower).
-  Music.prototype.gradeSound = function (grade, kind) {
-    if (!this.ctx) return;
-    var t = this.ctx.currentTime + 0.01;
-    var ch = this.chordAt(t);
-    var up = kind === 'block' ? 12 : 24;
-    if (grade === 'perfect') {
-      this.tone(midiToHz(ch[2] + up), t, 0.16, 0.25, 'sine', this.sfxBus);
-      this.tone(midiToHz(ch[0] + up + 12), t + 0.04, 0.11, 0.25, 'sine', this.sfxBus);
-    } else if (grade === 'great') {
-      this.tone(midiToHz(ch[1] + up), t, 0.13, 0.18, 'sine', this.sfxBus);
-    } else if (grade === 'good') {
-      this.tone(midiToHz(ch[0] + up), t, 0.1, 0.12, 'triangle', this.sfxBus);
-    } else {
-      this.noiseHit(t, 0.35, 0.18, 'lowpass', 500, this.sfxBus);
-    }
+  // A missed note thuds. Hits make no sound of their own: the note's drum
+  // and melody are already scheduled on the beat, and a chime played at the
+  // key press would reach the speakers late by the device's output delay,
+  // a second note just off the beat every time.
+  Music.prototype.gradeSound = function (grade) {
+    if (!this.ctx || grade !== 'miss') return;
+    this.noiseHit(this.ctx.currentTime + 0.01, 0.35, 0.18, 'lowpass', 500, this.sfxBus);
   };
 
   Music.prototype.suspend = function () { if (this.ctx) return this.ctx.suspend(); };
