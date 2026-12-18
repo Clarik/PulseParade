@@ -24,6 +24,24 @@
 
   function midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
+  // The instrument each character plays its skill charts on. oct moves it
+  // from the song's middle register; filter (Hz) softens bright waves.
+  var VOICES = {
+    kettle: { type: 'triangle', oct: 0, decay: 0.22, vol: 0.2 },
+    reed: { type: 'sine', oct: 12, decay: 0.3, vol: 0.22 },
+    chime: { type: 'sine', oct: 24, decay: 0.6, vol: 0.15 },
+    brio: { type: 'sawtooth', oct: 12, decay: 0.3, vol: 0.1, filter: 1800 },
+    tamba: { type: 'triangle', oct: 12, decay: 0.15, vol: 0.18 },
+    mira: { type: 'square', oct: 0, decay: 0.3, vol: 0.09, filter: 1400 },
+    aria: { type: 'triangle', oct: 12, decay: 0.4, vol: 0.2 },
+    baton: { type: 'triangle', oct: 0, decay: 0.3, vol: 0.2 },
+    moth: { type: 'sine', oct: 12, decay: 0.35, vol: 0.2 },
+    slug: { type: 'square', oct: 0, decay: 0.12, vol: 0.08, filter: 1000 },
+    wisp: { type: 'sine', oct: 24, decay: 0.2, vol: 0.15 },
+    golem: { type: 'sawtooth', oct: -12, decay: 0.35, vol: 0.12, filter: 600 },
+    foe: { type: 'square', oct: -12, decay: 0.25, vol: 0.09, filter: 900 }
+  };
+
   function Music() {
     this.ctx = null;
     this.master = null;
@@ -37,6 +55,7 @@
     this.step = 0;
     this.song = SONGS[0];
     this.volume = 0.8;
+    this.lead = null; // { from, to }: a chart plays the melody, the arpeggio rests
   }
 
   // Must be called from a click or key press (browsers block audio before that).
@@ -109,6 +128,7 @@
     this.song = SONGS[songIndex % SONGS.length];
     this.origin = this.ctx.currentTime + 0.12;
     this.step = 0;
+    this.lead = null;
     this.playing = true;
     var self = this;
     this.timer = setInterval(function () { self.schedule(); }, TICK_MS);
@@ -150,7 +170,8 @@
     if (s % 4 === 0 || s === 14) this.bass(midiToHz(root - 24 + chord[0]), t, this.secondsPerBeat() * 0.45);
     // Bell-like arpeggio, sparse so the beat stays clear.
     var arp = [0, 1, 2, 1, 0, 2, 1, 2];
-    if (s % 2 === 0) {
+    var leading = this.lead && t >= this.lead.from && t <= this.lead.to;
+    if (s % 2 === 0 && !leading) {
       var n = chord[arp[(s / 2) % arp.length]];
       this.pluck(midiToHz(root + 12 + n), t, 0.06);
     }
@@ -260,12 +281,48 @@
       o.type = 'sine';
       o.frequency.setValueAtTime(200, t);
       o.frequency.exponentialRampToValueAtTime(110, t + 0.14);
-      o.connect(this.env(this.sfxBus, t, 0.55, 0.2));
+      o.connect(this.env(this.sfxBus, t, 0.4, 0.2));
       o.start(t); o.stop(t + 0.22);
     } else {
       // No pitch: a fixed tone here clashed with the key of most songs.
-      this.noiseHit(t, 0.4, 0.07, 'bandpass', 2600, this.sfxBus);
+      this.noiseHit(t, 0.3, 0.07, 'bandpass', 2600, this.sfxBus);
     }
+  };
+
+  // While a phrase plays (from..to on the music clock), its chart is the
+  // melody: the background arpeggio rests so the two never cross.
+  Music.prototype.setLead = function (from, to) {
+    this.lead = { from: from, to: to };
+  };
+
+  // The MIDI note a chart note plays: a tone of the chord under it, low for
+  // F and high for J, moving through the chord as the lane repeats.
+  Music.prototype.chartPitch = function (lane, t, step, voice) {
+    var ch = this.chordAt(t);
+    var v = VOICES[voice] || VOICES.foe;
+    var m = lane === 'L' ? ch[step % 2 === 0 ? 0 : 2] : [ch[1], ch[2], ch[0] + 12][step % 3];
+    return m + 12 + v.oct;
+  };
+
+  // One chart note at its exact time t: the drum, plus the character's
+  // instrument on a chord tone (held for `hold` seconds on hold notes).
+  Music.prototype.chartNote = function (lane, t, step, voice, hold) {
+    if (!this.ctx || t < this.ctx.currentTime) return;
+    this.chartHit(lane, t);
+    var v = VOICES[voice] || VOICES.foe;
+    var len = Math.max(v.decay, hold || 0);
+    var o = this.ctx.createOscillator();
+    o.type = v.type;
+    o.frequency.value = midiToHz(this.chartPitch(lane, t, step, voice));
+    var out = this.env(this.sfxBus, t, v.vol, len);
+    if (v.filter) {
+      var f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = v.filter;
+      o.connect(f); f.connect(out);
+    } else {
+      o.connect(out);
+    }
+    o.start(t); o.stop(t + len + 0.02);
   };
 
   // Drum sound for a lane press, right now (only for presses that hit no

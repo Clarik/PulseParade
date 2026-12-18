@@ -44,10 +44,11 @@ function param() {
 }
 function audioNode() {
   var ctx = this && this.started ? this : null;
-  return {
+  var n = {
     connect: function () {}, frequency: param(), gain: param(), stop: function () {},
-    start: function (t) { if (ctx) ctx.started.push(t); }
+    start: function (t) { if (ctx) { ctx.started.push(t); ctx.sounds.push({ time: t, node: n }); } }
   };
+  return n;
 }
 
 function boot() {
@@ -60,6 +61,7 @@ function boot() {
     this.sampleRate = 8000;
     this.outputLatency = LATENCY;
     this.started = []; // start times of every sound
+    this.sounds = []; // { time, node } for every sound
     this.destination = audioNode();
     this.createGain = audioNode;
     this.createDynamicsCompressor = audioNode;

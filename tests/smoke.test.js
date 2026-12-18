@@ -119,6 +119,24 @@ test('a phrase schedules the drum of each real note on the music clock; fakes st
   assert.equal(ctx.started.indexOf(ctx.currentTime), -1);
 });
 
+test('a skill plays as a melody in the song: each note gets a chord tone, and the arpeggio rests', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.__frame();
+  var ctx = h.ctx();
+  var music = h.api.music;
+  h.key('w'); // Kettle's Rumble
+  var notes = h.game.phrase.notes;
+  notes.forEach(function (n) {
+    var tones = ctx.sounds.filter(function (x) { return Math.abs(x.time - n.time) < 1e-9 && x.node.frequency.value > 0; });
+    assert.equal(tones.length, 1, 'one tone for the note at ' + n.time);
+    var chord = music.chordAt(n.time).map(function (m) { return ((m % 12) + 12) % 12; });
+    var pc = ((Math.round(69 + 12 * Math.log2(tones[0].node.frequency.value / 440)) % 12) + 12) % 12;
+    assert.ok(chord.indexOf(pc) >= 0, 'note at ' + n.time + ' is in the chord');
+  });
+  assert.ok(music.lead.from <= notes[0].time && music.lead.to >= notes[notes.length - 1].time);
+});
+
 test('a stray press outside any note still plays a drum right away', function () {
   var h = boot();
   h.api.actions.start();

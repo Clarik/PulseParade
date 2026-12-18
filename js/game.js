@@ -705,12 +705,27 @@
     var notes = R.scheduleNotes(pattern, start, music.bpm);
     music.tick(start - 2 * spb, false);
     music.tick(start - spb, false);
-    // The chart's own drum part plays on the music clock, on the beat. Fakes
-    // stay silent.
-    notes.forEach(function (n) { if (!n.decoy) music.chartHit(n.lane, n.time); });
+    // The chart plays as part of the song, on the music clock: each real
+    // note's drum plus a chord tone on the character's instrument, while the
+    // background arpeggio rests. Fakes stay silent.
+    var steps = { L: 0, R: 0 };
+    music.setLead(start - 0.01, R.lastTime(notes) + 0.05);
+    notes.forEach(function (n) {
+      if (n.decoy) return;
+      var hold = n.hold ? n.endTime - n.time : 0;
+      music.chartNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), hold);
+    });
     game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';
     showBanner(title, sub);
+  }
+
+  // Whose instrument plays a note: the hero for its own skills, the
+  // attacker for a block (band members keep theirs as foes).
+  function chartVoice(n) {
+    if (n.kind !== 'block') return n.actor;
+    var e = C.findEnemy(game.state, n.attacker);
+    return e && C.HEROES[e.type] ? e.type : 'foe';
   }
 
   function offsetSec() { return settings.offsetMs / 1000; }

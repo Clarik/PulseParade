@@ -191,3 +191,40 @@ test('the right-lane chart drum has no pitch of its own', function () {
   m.chartHit('R', 1);
   assert.equal(m.ctx.started.filter(function (x) { return x.kind === 'osc'; }).length, 0);
 });
+
+test('a chart note plays the character\'s instrument on a tone of the chord under it', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(100, 2); // the F song
+  var t = m.origin + 2.4 * 1 + 0.6; // in the second bar
+  m.ctx.started.length = 0;
+  m.chartNote('L', t, 0, 'reed', 0);
+  m.chartNote('R', t + 0.3, 1, 'golem', 0.9);
+  var chord = m.chordAt(t).map(function (n) { return ((n % 12) + 12) % 12; });
+  var oscs = m.ctx.started.filter(function (x) { return x.kind === 'osc' && x.node.type !== ''; });
+  var reed = oscs.filter(function (x) { return x.time === t && x.node.type === 'sine' && x.node.frequency.value > 0; });
+  var golem = oscs.filter(function (x) { return x.time === t + 0.3 && x.node.type === 'sawtooth'; });
+  assert.equal(reed.length, 1);
+  assert.equal(golem.length, 1);
+  [reed[0], golem[0]].forEach(function (x) { assert.ok(chord.indexOf(pitchClass(x.node.frequency.value)) >= 0); });
+  assert.ok(golem[0].node.frequency.value < reed[0].node.frequency.value); // golem plays low
+});
+
+test('while a chart leads, the background arpeggio rests', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(120, 0); // 16th = 0.125 s
+  m.setLead(m.origin + 1, m.origin + 2);
+  m.ctx.started.length = 0;
+  m.step = 0;
+  var until = m.origin + 3;
+  while (m.stepTime(m.step) < until) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
+  var plucks = m.ctx.started.filter(function (x) {
+    return x.kind === 'osc' && x.node.type === 'triangle' && x.node.frequency.value > 300;
+  });
+  assert.ok(plucks.length >= 6); // eighths before and after the second in the middle
+  plucks.forEach(function (x) { assert.ok(x.time < m.origin + 1 || x.time > m.origin + 2, 'pluck at ' + x.time); });
+  assert.ok(plucks.some(function (x) { return x.time > m.origin + 2; }));
+});
