@@ -91,6 +91,7 @@ button.primary:hover { background: #f39652; }
 #screen .cycle { max-width: none; }
 #screen .stats { display: grid; grid-template-columns: repeat(5, auto); gap: 4px 18px; }
 #screen .stats b { display: block; font-size: 1.4em; }
+#screen .timing button { padding: 0.2em 0.7em; margin-left: 0.4em; font-size: 0.9em; }
 #screen .big { font-size: 1.4em; color: #ffe066; }
 
 #hints-btn, #mute-btn {

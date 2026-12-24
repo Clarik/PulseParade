@@ -30,6 +30,8 @@
   var SETTINGS_KEY = 'pulseParade.settings.v1';
   var DEFAULT_FOES = ['moth', 'slug'];
   var GROUND_Y = 290;
+  var TIMING_MIN = 12;          // presses needed before the results talk about your timing
+  var TIMING_OFF = 0.01;        // seconds off the beat worth correcting
   var RESUME_COUNT = 3;         // counted before a paused phrase goes on ...
   var RESUME_COUNT_MS = 600;    // ... this long each
 
@@ -60,6 +62,7 @@
     next: null,          // { at, fn } delayed step between phrases
     floaters: [],
     judgement: null,
+    timing: [],          // how late each press of this fight landed (seconds, negative = early)
     banner: null,
     anims: {},           // per combatant: { bump, flash, ko } (performance.now() ms)
     padLit: { L: 0, R: 0 },
@@ -351,6 +354,7 @@
     game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
+    game.timing = [];
     startWaveMusic();
     showBanner('Custom battle', game.state.enemies.map(function (e) { return e.name; }).join(', '));
     enterChoose();
@@ -365,6 +369,7 @@
     game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
+    game.timing = [];
     startWaveMusic();
     showBanner('Wave 1', C.WAVES[0].enemies.length + ' foes of the Hush appear');
     enterChoose();
@@ -385,13 +390,38 @@
     );
   }
 
+  // How you land on the beat over the fight, with a button to correct the
+  // offset when you are off to one side.
+  function timingHtml() {
+    if (game.timing.length < TIMING_MIN) return '';
+    var off = R.median(game.timing);
+    var ms = Math.round(Math.abs(off) * 1000);
+    return '<p class="timing" id="timing-line">' + (Math.abs(off) < TIMING_OFF
+      ? 'Your hits sit right on the beat.'
+      : 'You usually hit about ' + ms + ' ms ' + (off > 0 ? 'late' : 'early') + '. <button data-action="tune">Correct the offset</button>') + '</p>';
+  }
+
+  function tuneOffset() {
+    var off = R.median(game.timing);
+    if (off === null) return;
+    setOffset(settings.offsetMs + off * 1000);
+    game.timing = [];
+    var line = document.getElementById('timing-line');
+    if (line) line.textContent = 'Timing offset is now ' + offsetLabel() + '.';
+  }
+
+  function setOffset(ms) {
+    settings.offsetMs = Math.max(-200, Math.min(200, Math.round(ms / 5) * 5));
+    saveSettings();
+  }
+
   function statsHtml() {
     var s = game.state.stats;
     return '<div class="stats">' +
       ['perfect', 'great', 'good', 'miss'].map(function (k) {
         return '<div style="color:' + GRADE_COLOR[k] + '"><b>' + s[k] + '</b>' + GRADE_TEXT[k].replace('!', '') + '</div>';
       }).join('') +
-      '<div><b>' + game.state.bestCombo + '</b>BEST COMBO</div></div>';
+      '<div><b>' + game.state.bestCombo + '</b>BEST COMBO</div></div>' + timingHtml();
   }
 
   // Result of a custom battle: play the same fight again or change the teams.
@@ -541,8 +571,7 @@
       );
       return;
     }
-    settings.offsetMs = Math.max(-200, Math.min(200, Math.round(off * 1000 / 5) * 5));
-    saveSettings();
+    setOffset(off * 1000);
     var ms = Math.round(Math.abs(off) * 1000);
     var how = ms < 5 ? 'right on the click' : ms + ' ms ' + (off > 0 ? 'late' : 'early');
     showScreen(
@@ -857,8 +886,15 @@
     var t = music.perfToContext(perfMs) - offsetSec();
     var note = R.judgePress(game.phrase.notes, lane, t);
     if (!note) { music.laneHit(lane); return; }
+    if (!note.decoy) game.timing.push(note.dt);
     if (note.judged) resolveNote(note);
-    else game.judgement = { grade: note.pressGrade, at: performance.now(), text: 'HOLD...' };
+    else game.judgement = { grade: note.pressGrade, at: performance.now(), text: 'HOLD...', side: sideOf(note, note.pressGrade) };
+  }
+
+  // Which side of the beat a Great or Good press fell on.
+  function sideOf(note, grade) {
+    if (note.decoy || note.dt === undefined || (grade !== 'great' && grade !== 'good')) return null;
+    return note.dt > 0 ? 'late' : 'early';
   }
 
   function onRelease(lane, perfMs) {
@@ -878,7 +914,7 @@
     var nowMs = performance.now();
     var label = note.decoy ? (note.grade === 'miss' ? 'FAKED OUT' : 'DODGED') : null;
     if (note.hold && note.grade === 'miss') label = 'LET GO TOO EARLY';
-    game.judgement = { grade: note.grade, at: nowMs, text: label };
+    game.judgement = { grade: note.grade, at: nowMs, text: label, side: note.hold ? null : sideOf(note, note.grade) };
     music.gradeSound(note.grade, note.kind);
     if (note.kind !== 'block') anim(note.actor).bump = nowMs;
     if (note.kind === 'block') anim(note.attacker).bump = nowMs;
@@ -1698,7 +1734,14 @@
     g.font = 'bold ' + Math.round(30 + (1 - k) * 8) + 'px Trebuchet MS, sans-serif';
     g.textAlign = 'left';
     g.fillStyle = GRADE_COLOR[j.grade];
-    g.fillText(j.text || GRADE_TEXT[j.grade], HIT_X + 45, HIGHWAY.top - 10);
+    var text = j.text || GRADE_TEXT[j.grade];
+    g.fillText(text, HIT_X + 45, HIGHWAY.top - 10);
+    if (j.side) {
+      var x = HIT_X + 55 + textWidth(text, 22);
+      g.font = 'bold 17px Trebuchet MS, sans-serif';
+      g.fillStyle = '#f3eefc';
+      g.fillText(j.side, x, HIGHWAY.top - 10);
+    }
     g.globalAlpha = 1;
   }
 
@@ -1799,7 +1842,8 @@
     skill: function (el) { useSkill(el.getAttribute('data-skill')); },
     allygo: confirmAlly,
     allycancel: cancelAlly,
-    endturn: endTurn
+    endturn: endTurn,
+    tune: tuneOffset
   };
 
   function onActionClick(e) {
@@ -1877,6 +1921,9 @@
     if (k === 'escape' && game.allyPick && game.mode === 'choose' && !game.paused) { cancelAlly(); return; }
     if (k === 'escape' || k === 'p') { if (game.paused && !game.countdown) resume(); else pause(); return; }
     if (k === 'enter' && !screenEl.classList.contains('hidden')) {
+      // A button reached with Tab takes Enter itself.
+      var on = document.activeElement;
+      if (on && on.closest && on.closest('#screen button')) return;
       var primary = screenEl.querySelector('button.primary');
       if (primary) { e.preventDefault(); primary.click(); }
       return;

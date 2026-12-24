@@ -167,6 +167,10 @@ Speakers and Bluetooth headphones add delay. On the title screen choose
 early you land and sets the **Timing offset** for you. You can also move the
 slider by hand (title or pause screen). Settings are saved in the browser.
 
+While you play, a Great or Good hit says whether it was **early** or **late**.
+After a fight the result screen tells you which side of the beat you usually
+land on, and **Correct the offset** moves the timing offset by that much.
+
 ## How it is built
 
 Plain HTML, CSS and JavaScript, classic scripts, no libraries.

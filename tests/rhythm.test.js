@@ -117,3 +117,9 @@ test('decoy: pressing it is a miss, leaving it is a perfect', function () {
   assert.equal(left.length, 1);
   assert.equal(left[0].grade, 'perfect');
 });
+
+test('median: the middle value, whatever the order, and null for nothing', function () {
+  assert.equal(R.median([]), null);
+  assert.equal(R.median([3, 1, 2]), 2);
+  assert.equal(R.median([4, 1, 3, 2]), 2.5);
+});

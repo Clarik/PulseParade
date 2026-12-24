@@ -160,10 +160,15 @@
       });
       if (best !== null && Math.abs(t - best) <= gap) diffs.push(t - best);
     });
-    if (diffs.length === 0) return null;
-    diffs.sort(function (a, b) { return a - b; });
-    var mid = Math.floor(diffs.length / 2);
-    return diffs.length % 2 ? diffs[mid] : (diffs[mid - 1] + diffs[mid]) / 2;
+    return median(diffs);
+  }
+
+  // Middle value of a list, or null when it is empty.
+  function median(list) {
+    if (!list.length) return null;
+    var s = list.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
   }
 
   return {
@@ -179,6 +184,7 @@
     lastTime: lastTime,
     expireNotes: expireNotes,
     allJudged: allJudged,
-    calibrationOffset: calibrationOffset
+    calibrationOffset: calibrationOffset,
+    median: median
   };
 });

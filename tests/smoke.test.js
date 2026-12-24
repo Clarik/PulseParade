@@ -860,3 +860,51 @@ test('a custom battle against band members plays to a win with perfect play', fu
   }
   assert.equal(h.game.mode, 'victory');
 });
+
+test('a Great or Good hit says early or late; a Perfect says neither', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('q');
+  var notes = h.game.phrase.notes;
+  [[0.05, 'great', 'late'], [-0.09, 'good', 'early'], [0, 'perfect', null]].forEach(function (c, i) {
+    h.advanceTo(notes[i].time + c[0]);
+    h.press(notes[i].lane);
+    assert.equal(h.game.judgement.grade, c[1]);
+    assert.equal(h.game.judgement.side, c[2]);
+  });
+});
+
+test('the result screen says how late you hit and corrects the offset', function () {
+  var h = boot();
+  h.game.foes = ['wisp'];
+  h.api.actions.fight();
+  for (var i = 0; i < 60 && h.game.mode !== 'victory'; i++) {
+    if (h.game.mode === 'choose') h.key('q');
+    else if (h.game.mode === 'phrase') h.playPhrase(0.04);
+    else h.wait(0.05);
+  }
+  assert.equal(h.game.mode, 'victory');
+  assert.ok(h.els.screen.innerHTML.indexOf('about 40 ms late') >= 0);
+  h.api.actions.tune();
+  assert.equal(h.api.settings.offsetMs, 40);
+  assert.equal(JSON.parse(h.store['pulseParade.settings.v1']).offsetMs, 40);
+  // The same presses now land right on the beat.
+  h.api.actions.rematch();
+  h.key('q');
+  var n = h.game.phrase.notes[0];
+  h.advanceTo(n.time + 0.04);
+  h.press(n.lane);
+  assert.equal(n.grade, 'perfect');
+});
+
+test('Enter leaves a focused button to the browser', function () {
+  var h = boot();
+  var clicks = 0;
+  h.els.screen.querySelector = function () { return { click: function () { clicks++; } }; };
+  h.sandbox.document.activeElement = { closest: function () { return {}; } };
+  h.key('Enter');
+  assert.equal(clicks, 0);
+  h.sandbox.document.activeElement = { closest: function () { return null; } };
+  h.key('Enter');
+  assert.equal(clicks, 1);
+});
