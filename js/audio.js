@@ -98,7 +98,7 @@
   // Must be called from a click or key press (browsers block audio before that).
   Music.prototype.init = function () {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running') this.ctx.resume();
       return;
     }
     var AC = root.AudioContext || root.webkitAudioContext;

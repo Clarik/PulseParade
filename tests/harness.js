@@ -95,7 +95,7 @@ function boot(saved) {
       hidden: false,
       getElementById: function (id) { return els[id] || (els[id] = fakeElement(id)); },
       querySelectorAll: function () { return pads; },
-      addEventListener: function () {}
+      addEventListener: function (type, fn) { sandbox['doc_' + type] = fn; }
     },
     addEventListener: function (type, fn) { sandbox['on_' + type] = fn; }
   };

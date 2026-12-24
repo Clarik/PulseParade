@@ -1140,3 +1140,62 @@ test('keys work by their place on keyboards that send other characters', functio
   h.down({ key: 'm', code: 'Semicolon' });
   assert.equal(h.api.settings.muted, true);
 });
+
+test('damaged settings fall back instead of breaking the timing or the sound', function () {
+  var h = boot({ 'pulseParade.settings.v1': JSON.stringify({ version: 2, offsetMs: 'x', musicVolume: null, sfxVolume: 40, muted: 'no', party: 'abc', foes: 5 }) });
+  var s = h.api.settings;
+  assert.deepEqual([s.offsetMs, s.musicVolume, s.sfxVolume, s.muted], [0, 0.8, 1, false]);
+  h.api.actions.start();
+  assert.ok(isFinite(h.api.music.musicBus.gain.value));
+  h.key('q');
+  assert.ok(isFinite(h.api.chartTime()));
+  assert.equal(boot({ 'pulseParade.settings.v1': '{"version":2,"offsetMs":9999}' }).api.settings.offsetMs, 200);
+});
+
+test('hiding the page stops the music on every screen, and coming back brings it on', function () {
+  var h = boot();
+  h.api.actions.start();
+  playUntil(h, 'waveclear');
+  h.sandbox.document.hidden = true;
+  h.sandbox.doc_visibilitychange();
+  assert.equal(h.ctx().state, 'suspended');
+  assert.equal(h.game.paused, false);
+  h.sandbox.document.hidden = false;
+  h.sandbox.doc_visibilitychange();
+  assert.equal(h.ctx().state, 'running');
+  // In a battle it pauses, and stays paused until you say so.
+  h.api.actions.nextwave();
+  h.sandbox.document.hidden = true;
+  h.sandbox.doc_visibilitychange();
+  h.sandbox.document.hidden = false;
+  h.sandbox.doc_visibilitychange();
+  assert.equal(h.game.paused, true);
+  assert.equal(h.ctx().state, 'suspended');
+});
+
+test('a battle pauses when the device takes the sound away', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('q');
+  h.ctx().state = 'interrupted'; // a phone call on iOS
+  h.tick(0.3);
+  h.tick(0.1);
+  assert.equal(h.game.paused, false); // it may only be starting up
+  h.tick(0.5);
+  assert.equal(h.game.paused, true);
+  h.key('escape');
+  h.tick(2);
+  assert.equal(h.ctx().state, 'running');
+  assert.equal(h.game.mode, 'phrase');
+});
+
+test('calibrating with the sound off offers to turn it on first', function () {
+  var h = boot({ 'pulseParade.settings.v1': '{"version":2,"muted":true,"sfxVolume":0}' });
+  h.api.actions.calibrate();
+  assert.equal(h.game.mode, 'title');
+  assert.ok(h.els.screen.innerHTML.indexOf('data-action="soundon"') >= 0);
+  h.api.actions.soundon();
+  assert.equal(h.game.mode, 'calibrate');
+  assert.equal(h.api.settings.muted, false);
+  assert.ok(h.api.settings.sfxVolume > 0);
+});

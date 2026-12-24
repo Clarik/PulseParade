@@ -34,6 +34,7 @@
   var GROUND_Y = 290;
   var TIMING_MIN = 12;          // presses needed before the results talk about your timing
   var TIMING_OFF = 0.01;        // seconds off the beat worth correcting
+  var STALL_MS = 500;           // the sound may take this long to start again
   var RESUME_COUNT = 3;         // counted before a paused phrase goes on ...
   var RESUME_COUNT_MS = 600;    // ... this long each
 
@@ -55,6 +56,7 @@
     mode: 'title',       // title | select | foes | calibrate | choose | phrase | between | waveclear | victory | defeat
     paused: false,
     pausedAt: 0,         // performance.now() when the pause began
+    stalledAt: null,     // performance.now() when the sound clock stopped by itself
     countdown: null,     // performance.now() when a paused phrase goes on (still paused until then)
     state: null,         // Combat state
     heroId: null,        // hero picked in the menu
@@ -84,17 +86,27 @@
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
+      // Numbers come back as numbers in range, whatever was stored: one bad
+      // value here would break the timing or the sound for good.
+      s.offsetMs = inRange(s.offsetMs, -200, 200, 0);
+      s.musicVolume = inRange(s.musicVolume, 0, 1, 0.8);
+      s.sfxVolume = inRange(s.sfxVolume, 0, 1, 0.9);
+      s.muted = s.muted === true;
       // A calibrated offset from before version 2 has those 10 ms in it.
       if (saved && saved.version !== SETTINGS_VERSION) {
         if (s.offsetMs) s.offsetMs -= window.Music.SOUND_DELAY * 1000;
         s.version = SETTINGS_VERSION;
       }
       // Older saves had one volume for everything.
-      if (saved && 'volume' in saved && !('musicVolume' in saved)) s.musicVolume = s.sfxVolume = saved.volume;
+      if (saved && 'volume' in saved && !('musicVolume' in saved)) s.musicVolume = s.sfxVolume = inRange(saved.volume, 0, 1, 0.8);
       if (!C.validParty(s.party)) s.party = C.DEFAULT_PARTY.slice();
       if (!C.validFoes(s.foes)) s.foes = DEFAULT_FOES.slice();
     } catch (e) { /* storage blocked: use defaults */ }
     return s;
+  }
+
+  function inRange(v, lo, hi, otherwise) {
+    return typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : otherwise;
   }
 
   // A phone or tablet: the controls panel (mostly keys) starts closed there.
@@ -586,6 +598,15 @@
     music.init();
     music.stop();
     hideMenu();
+    if (settings.muted || settings.sfxVolume === 0) {
+      game.mode = 'title';
+      showScreen(
+        '<h2>Calibrate timing</h2><p>You tap along to clicks, and the sound is off.</p>' +
+        '<div class="buttons"><button class="primary" data-action="soundon">Turn it on and start</button>' +
+        '<button data-action="title">Back</button></div>'
+      );
+      return;
+    }
     var spb = 0.6;
     var t0 = music.ctx.currentTime + 1.0;
     var clicks = [];
@@ -603,6 +624,12 @@
       '<div class="buttons"><button data-action="title">Cancel</button></div>',
       true
     );
+  }
+
+  function soundOnAndCalibrate() {
+    if (settings.sfxVolume === 0) settings.sfxVolume = 0.5;
+    setMuted(false);
+    startCalibration();
   }
 
   function updateCalibration(t) {
@@ -1882,7 +1909,18 @@
 
   // ---- Main loop -------------------------------------------------------------------------
 
+  // The device took the sound away (a phone call, the computer slept) or the
+  // browser won't start it: the clock stands still with it. Pause, so the
+  // player can go on with a press.
+  function watchSound() {
+    var stopped = music.ctx && music.ctx.state !== 'running' && inBattle() && !game.paused;
+    if (!stopped) game.stalledAt = null;
+    else if (game.stalledAt === null) game.stalledAt = performance.now();
+    else if (performance.now() - game.stalledAt > STALL_MS) { game.stalledAt = null; pause(); }
+  }
+
   function frame() {
+    watchSound();
     if (game.countdown && performance.now() >= game.countdown) unpause();
     if (!game.paused) {
       if (game.mode === 'phrase') updatePhrase();
@@ -1916,6 +1954,7 @@
     fight: startCustom,
     rematch: startCustom,
     calibrate: startCalibration,
+    soundon: soundOnAndCalibrate,
     title: function () { game.paused = false; game.countdown = null; game.next = null; showTitle(); music.resume(); },
     resume: resume,
     nextwave: function () {
@@ -2080,7 +2119,11 @@
     });
   });
 
-  document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
+  // Out of sight: a battle pauses, and any other screen's music waits.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { if (inBattle()) pause(); else music.suspend(); }
+    else if (!game.paused) music.resume();
+  });
 
   // ---- Boot ---------------------------------------------------------------------------------
 
