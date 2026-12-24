@@ -66,17 +66,20 @@ under each thumb. While you pick a move, the menu takes their place.
    - Basic charts are eighth notes with an off-beat or two. Skill 1 adds
      more off-beats, Skill 2 and the Ultimate add quick sixteenth notes and
      triplets that swap between F and J, so they are the hardest to land.
-   - Every phrase starts on the next bar and gets its own short soundtrack
-     in place of the battle loop: a straight march for Basic, a shuffle for
-     Skill 1, a driving four-on-the-floor for Skill 2, a crash and a big
-     double-time anthem for the Ultimate (the same for every character),
-     and a heavy minor groove for the foes' turn. The loop comes back on the
+   - The song plays your notes. Every phrase starts on the next bar, and from
+     there the song's own kick and bass play the F notes, its snare the J
+     notes, and its tune runs over both on the character's instrument. So
+     every strong beat you hear is one you press, a long note rings for as
+     long as you hold it, and a fake is a beat the song leaves out.
+   - Around that, each move has its own backing: a steady march for Basic,
+     hats between the beats for Skill 1, quick hats for Skill 2, a crash and
+     wide chords for the Ultimate (the same for every character), and a
+     sparse minor one for the foes' turn. The battle loop comes back on the
      bar after.
-   - The chart is the soundtrack's melody: each note plays on the beat by
-     itself, a drum (low tom on F, rim click on J) and a chord tone on the
-     character's own instrument. Your key press makes no sound when it hits
-     a note (a sound at the press would reach the speakers late); a miss
-     thuds, and a press that hits no note plays its drum.
+   - Your key press makes no sound when it hits a note (it would reach the
+     speakers late); a miss thuds, and a press that hits no note plays its
+     drum. The music volume covers the song and your notes in it, the effects
+     volume the rest.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
    Skill 1 earn 1 Spark when at least 25% of their notes are Great or Perfect
    and 2 at 75%. Good hits do damage but earn no Sparks.

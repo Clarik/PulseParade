@@ -878,16 +878,16 @@
     music.tick(start - 2 * spb, false);
     music.tick(start - spb, false);
     // The skill slot's own soundtrack takes over from the loop for the bars
-    // the chart needs (the foes' turn has one too), and the chart is its
-    // melody: each real note plays its drum and a chord tone on the
-    // character's instrument, on the music clock. Fakes stay silent.
+    // the chart needs (the foes' turn has one too), and the song plays the
+    // chart: every real note is its kick or snare and its tune, at the
+    // note's exact time. A fake is a beat the song doesn't play.
     var beats = (R.lastTime(notes) - start) / spb;
-    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)));
+    var triplets = pattern.some(function (n) { return Math.abs(n.beat * 4 - Math.round(n.beat * 4)) > 1e-6; });
+    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)), triplets);
     var steps = { L: 0, R: 0 };
     notes.forEach(function (n) {
       if (n.decoy) return;
-      var hold = n.hold ? n.endTime - n.time : 0;
-      music.chartNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), hold);
+      music.songNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), n.hold ? n.endTime - n.time : 0);
     });
     game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';

@@ -12,6 +12,8 @@
 
   var LOOKAHEAD = 0.15;   // seconds of audio scheduled in advance
   var TICK_MS = 25;       // how often the scheduler wakes up
+  var LEAD_GAIN = 1.6;     // the tune sits above the drums of the song
+  var HOLD_TAIL = 0.05;   // seconds a held note takes to stop
 
   // Chord progressions as semitone offsets from the key root (MIDI note).
   var SONGS = [
@@ -44,27 +46,26 @@
 
   // Short soundtracks that take over from the battle loop while a phrase
   // plays, one per skill slot (every character's Skill 1 uses the same
-  // one) and one for the foes' turn. Each is a bar recipe of 16 steps:
-  // which steps get kick, snare, hats, bass and a chord stab. chords picks
-  // the song's chords by number, one per bar, in turn (minor: the foes'
-  // own two chords instead). A list of lists changes the pattern per bar.
+  // one) and one for the foes' turn. The chart is the song's rhythm: its
+  // notes are the kick, bass, snare and tune (see songNote), so every strong
+  // beat you hear is one you press. A style adds only what doesn't compete
+  // with that: chords (the song's chords by number, one per bar, in turn;
+  // minor: the foes' own two instead) and quiet hats keeping time, given as
+  // the steps of a 16-step bar (a list of lists changes them per bar).
+  var QUARTERS = [0, 4, 8, 12];
   var EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14];
   var ALL16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
   var STYLES = {
     // March: straight and square, the easiest to follow.
-    basic: { chords: [0, 3], kick: [0, 8], snare: [4, 12], hat: EIGHTHS, bass: [0, 4, 8, 12], stab: [0] },
-    // Shuffle: kicks and bass push ahead of the beat.
-    skill1: { chords: [1, 2], kick: [0, 6, 10], snare: [4, 12], hat: [2, 6, 10, 14], bass: [0, 3, 6, 10, 14], stab: [0, 6] },
-    // Drive: four on the floor, sixteenth hats, eighth-note bass.
-    skill2: { chords: [2, 3], kick: [0, 4, 8, 12], snare: [4, 12, 15], hat: ALL16, bass: EIGHTHS, stab: [0, 10] },
-    // Anthem: a crash and a wide chord, then everything doubles up.
-    ult: {
-      chords: [0, 3, 2, 3], crash: true, hat: [EIGHTHS, ALL16],
-      kick: [[0, 10], [0, 4, 8, 12]], snare: [[8], [4, 12, 13, 14, 15]],
-      bass: [[0, 10], EIGHTHS], stab: [[0], [0, 8]], longPad: true
-    },
-    // Hush: the foes' turn, in a minor key, heavy and sparse.
-    foe: { minor: true, kick: [0, 7, 8], snare: [12], hat: [4, 12], bass: [0, 7, 8], stab: [0], longPad: true }
+    basic: { chords: [0, 3], hat: QUARTERS },
+    // Shuffle: the hats lean between the beats.
+    skill1: { chords: [1, 2], hat: [2, 6, 10, 14] },
+    // Drive: sixteenth hats under the quick notes.
+    skill2: { chords: [2, 3], hat: ALL16 },
+    // Anthem: a crash, wide chords, and hats that double up.
+    ult: { chords: [0, 3, 2, 3], hat: [EIGHTHS, ALL16], crash: true, wide: true },
+    // Hush: the foes' turn, in a minor key, sparse.
+    foe: { minor: true, hat: [4, 12] }
   };
   var FOE_CHORDS = [[0, 3, 7], [-4, 0, 3]];
 
@@ -78,7 +79,8 @@
     this.master = null;
     this.musicBus = null;
     this.sfxBus = null;
-    this.chartBus = null; // sounds queued ahead (chart notes, count-ins); see silence()
+    this.chartBus = null; // the song's part of a phrase, queued ahead; see silence()
+    this.countBus = null; // count-in ticks, queued ahead too
     this.noise = null;
     this.timer = null;
     this.playing = false;
@@ -107,8 +109,7 @@
     this.musicBus.connect(this.master);
     this.sfxBus = ctx.createGain();
     this.sfxBus.connect(this.master);
-    this.chartBus = ctx.createGain();
-    this.chartBus.connect(this.sfxBus);
+    this.silence();
     this.applyLevels();
     // One second of white noise, reused by drums.
     var len = ctx.sampleRate;
@@ -187,9 +188,12 @@
   // starts, so leaving in the middle would let the rest ring on.
   Music.prototype.silence = function () {
     if (!this.ctx) return;
-    this.chartBus.disconnect();
+    if (this.chartBus) this.chartBus.disconnect();
+    if (this.countBus) this.countBus.disconnect();
     this.chartBus = this.ctx.createGain();
-    this.chartBus.connect(this.sfxBus);
+    this.chartBus.connect(this.musicBus);
+    this.countBus = this.ctx.createGain();
+    this.countBus.connect(this.sfxBus);
   };
 
   Music.prototype.stepTime = function (step) {
@@ -218,14 +222,15 @@
   };
 
   // Hand `bars` bars starting at time `from` (a bar line) to a phrase
-  // soundtrack. The loop comes back on the bar after.
-  Music.prototype.playPart = function (style, from, bars) {
+  // soundtrack. The loop comes back on the bar after. `triplets`: the chart
+  // has some, so the hats keep to the beats instead of rubbing against them.
+  Music.prototype.playPart = function (style, from, bars, triplets) {
     var step0 = Math.round((from - this.origin) / (this.secondsPerBeat() / 4));
     var keep = this.step - 64;
     this.parts = this.parts.filter(function (p) { return p.step0 + p.steps > keep && p.step0 < step0; });
     // A new phrase cuts short any soundtrack still running at its start.
     this.parts.forEach(function (p) { p.steps = Math.min(p.steps, step0 - p.step0); });
-    this.parts.push({ step0: step0, steps: bars * 16, style: STYLES[style] ? style : 'basic' });
+    this.parts.push({ step0: step0, steps: bars * 16, style: STYLES[style] ? style : 'basic', triplets: !!triplets });
   };
 
   // The chord (as numbers into the song's chord list, or explicit) at a step.
@@ -266,33 +271,34 @@
     if (s === 0) this.pad(chord.map(function (c) { return midiToHz(root + c); }), t, this.secondsPerBeat() * 3.8);
   };
 
-  // A step of a phrase soundtrack. No melody of its own: the chart is the
-  // melody, played on the character's instrument (see chartNote).
+  // A step of a phrase soundtrack: only its chords and hats. Drums, bass and
+  // tune are the chart's notes, queued by songNote.
   Music.prototype.playPartStep = function (part, step, t) {
     var st = STYLES[part.style];
     var local = step - part.step0;
     var s = local % 16, bar = Math.floor(local / 16);
-    var chord = this.chordOfStep(step);
-    var spb = this.secondsPerBeat();
-    function on(x) { return perBar(x, bar).indexOf(s) >= 0; }
     if (st.crash && local === 0) this.noiseHit(t, 0.22, 1.4, 'highpass', 5000);
-    if (on(st.kick)) this.kick(t, 0.9);
-    if (on(st.snare)) this.snare(t, s > 12 && part.style === 'ult' ? 0.3 : 0.5);
-    if (on(st.hat)) this.hat(t, s % 4 === 0 ? 0.1 : 0.14);
-    if (on(st.bass)) this.bass(midiToHz(chord[0] - 24), t, spb * 0.4);
-    if (on(st.stab)) {
-      var len = st.longPad && s === 0 ? spb * 3.8 : spb * 0.9;
-      this.pad(chord.map(function (m) { return midiToHz(m); }), t, len);
-    }
+    if ((part.triplets ? QUARTERS : perBar(st.hat, bar)).indexOf(s) >= 0) this.hat(t, s % 4 === 0 ? 0.1 : 0.07);
+    if (s !== 0) return;
+    var chord = this.chordOfStep(step);
+    if (st.wide) chord = chord.concat([chord[0] + 12, chord[1] + 12]);
+    this.pad(chord.map(function (m) { return midiToHz(m); }), t, this.secondsPerBeat() * 3.8);
   };
 
   // ---- Instruments ------------------------------------------------------------
 
-  Music.prototype.env = function (bus, t, peak, decay) {
+  // A short sound dies away over `decay`. With `hold` it settles after the
+  // hit, so beats in the other lane stay clear, and rings on softly until it
+  // stops there: you hear where a long note ends.
+  Music.prototype.env = function (bus, t, peak, decay, hold) {
     var g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    if (hold) {
+      g.gain.exponentialRampToValueAtTime(peak * 0.3, t + Math.min(0.12, hold / 2));
+      g.gain.exponentialRampToValueAtTime(peak * 0.2, t + hold);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (hold ? hold + HOLD_TAIL : decay));
     g.connect(bus);
     return g;
   };
@@ -332,15 +338,15 @@
     o.start(t); o.stop(t + decay + 0.02);
   };
 
-  Music.prototype.bass = function (hz, t, len) {
+  Music.prototype.bass = function (hz, t, len, bus, hold) {
     var o = this.ctx.createOscillator();
     o.type = 'sawtooth';
     o.frequency.value = hz;
     var f = this.ctx.createBiquadFilter();
     f.type = 'lowpass'; f.frequency.value = 420;
     o.connect(f);
-    f.connect(this.env(this.musicBus, t, 0.32, len));
-    o.start(t); o.stop(t + len + 0.02);
+    f.connect(this.env(bus || this.musicBus, t, 0.32, len, hold));
+    o.start(t); o.stop(t + Math.max(len, (hold || 0) + HOLD_TAIL) + 0.02);
   };
 
   Music.prototype.pluck = function (hz, t, vol) {
@@ -376,25 +382,7 @@
   // two octaves up, so it sits in the song's key.
   Music.prototype.tick = function (t, accent) {
     var root = this.chordAt(t)[0];
-    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.chartBus);
-  };
-
-  // The drum part of a chart note, scheduled ahead at its exact time t on
-  // the music clock, so a phrase always plays in time with the music.
-  // Left lane: a low tom. Right lane: a high rim click.
-  Music.prototype.chartHit = function (lane, t) {
-    if (!this.ctx || t < this.ctx.currentTime) return;
-    if (lane === 'L') {
-      var o = this.ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(200, t);
-      o.frequency.exponentialRampToValueAtTime(110, t + 0.14);
-      o.connect(this.env(this.chartBus, t, 0.4, 0.2));
-      o.start(t); o.stop(t + 0.22);
-    } else {
-      // No pitch: a fixed tone here clashed with the key of most songs.
-      this.noiseHit(t, 0.3, 0.07, 'bandpass', 2600, this.chartBus);
-    }
+    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.countBus);
   };
 
   // The MIDI note a chart note plays: a tone of the chord under it, low for
@@ -406,17 +394,28 @@
     return m + 12 + v.oct;
   };
 
-  // One chart note at its exact time t: the drum, plus the character's
-  // instrument on a chord tone (held for `hold` seconds on hold notes).
-  Music.prototype.chartNote = function (lane, t, step, voice, hold) {
+  // One chart note, played by the song itself at its exact time t: kick and
+  // bass for the left lane, snare for the right, and the tune on the
+  // character's instrument. A long note rings for its `hold` seconds. It
+  // goes to the music, not the effects, and is queued ahead so it stays on
+  // the beat even if the page stutters.
+  Music.prototype.songNote = function (lane, t, step, voice, hold) {
     if (!this.ctx || t < this.ctx.currentTime) return;
-    this.chartHit(lane, t);
+    if (lane === 'L') {
+      this.kick(t, 0.9, this.chartBus);
+      this.bass(midiToHz(this.chordAt(t)[0] - 24), t, this.secondsPerBeat() * 0.4, this.chartBus, hold);
+    } else {
+      this.snare(t, 0.5, this.chartBus);
+    }
+    this.lead(midiToHz(this.chartPitch(lane, t, step, voice)), t, voice, hold);
+  };
+
+  Music.prototype.lead = function (hz, t, voice, hold) {
     var v = VOICES[voice] || VOICES.foe;
-    var len = Math.max(v.decay, hold || 0);
     var o = this.ctx.createOscillator();
     o.type = v.type;
-    o.frequency.value = midiToHz(this.chartPitch(lane, t, step, voice));
-    var out = this.env(this.chartBus, t, v.vol, len);
+    o.frequency.value = hz;
+    var out = this.env(this.chartBus, t, v.vol * LEAD_GAIN, v.decay, hold);
     if (v.filter) {
       var f = this.ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = v.filter;
@@ -424,7 +423,7 @@
     } else {
       o.connect(out);
     }
-    o.start(t); o.stop(t + len + 0.02);
+    o.start(t); o.stop(t + Math.max(v.decay, (hold || 0) + HOLD_TAIL) + 0.02);
   };
 
   // Drum sound for a lane press, right now (only for presses that hit no

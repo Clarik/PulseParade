@@ -125,7 +125,43 @@ test('with an offset, a note is drawn on the hit line at the moment it is judged
   assert.equal(note.grade, 'perfect');
 });
 
-test('a phrase schedules the drum of each real note on the music clock; fakes stay silent', function () {
+// The times of the strong sounds (drums, bass, tune) the song itself plays: queued notes plus its own steps.
+function songBeats(h, from, to) {
+  var m = h.api.music, out = [];
+  h.ctx().sounds.forEach(function (x) {
+    var n = x.node;
+    while (n && n !== m.musicBus) n = n.to;
+    // Chords swell and hats tick: neither is a beat. They play as the steps go by, not queued.
+    if (n && x.time >= from - 1e-6 && x.time <= to + 1e-6) out.push(x.time);
+  });
+  return out;
+}
+
+test('the song plays exactly your notes: every note of every move is its beat, and it has no other', function () {
+  var C = require('../js/combat.js');
+  var KEYS = { basic: 'q', skill1: 'w', skill2: 'e', ult: 'r' };
+  C.ROSTER.forEach(function (id) {
+    C.SKILL_KEYS.forEach(function (key) {
+      var h = boot();
+      h.game.pick = [id].concat(C.ROSTER.filter(function (x) { return x !== id; }).slice(0, 2));
+      h.api.actions.start();
+      h.game.state.sparks = 6;
+      h.ctx().sounds.length = 0;
+      h.key(KEYS[key]);
+      if (h.game.mode === 'choose') h.key(KEYS[key]); // confirm the bandmate
+      var notes = h.game.phrase.notes, first = notes[0].time, last = notes[notes.length - 1].time;
+      var beats = songBeats(h, first, last);
+      notes.forEach(function (n) {
+        assert.ok(beats.some(function (t) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': silent note at ' + n.time);
+      });
+      beats.forEach(function (t) {
+        assert.ok(notes.some(function (n) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': a beat with no note at ' + t);
+      });
+    });
+  });
+});
+
+test('fakes are beats the song leaves out', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();
@@ -158,11 +194,14 @@ test('a skill gets its slot soundtrack from the next bar, and each note is a cho
   h.key('w'); // Kettle's Rumble
   var notes = h.game.phrase.notes;
   notes.forEach(function (n) {
-    var tones = ctx.sounds.filter(function (x) { return Math.abs(x.time - n.time) < 1e-9 && x.node.frequency.value > 0; });
-    assert.equal(tones.length, 1, 'one tone for the note at ' + n.time);
+    // The tune, and the bass under a left-lane note (190 Hz is the snare's body).
+    var tones = ctx.sounds.filter(function (x) { return Math.abs(x.time - n.time) < 1e-9 && x.node.frequency.value > 0 && x.node.frequency.value !== 190; });
+    assert.equal(tones.length, n.lane === 'L' ? 2 : 1, 'the note at ' + n.time);
     var chord = music.chordAt(n.time).map(function (m) { return ((m % 12) + 12) % 12; });
-    var pc = ((Math.round(69 + 12 * Math.log2(tones[0].node.frequency.value / 440)) % 12) + 12) % 12;
-    assert.ok(chord.indexOf(pc) >= 0, 'note at ' + n.time + ' is in the chord');
+    tones.forEach(function (x) {
+      var pc = ((Math.round(69 + 12 * Math.log2(x.node.frequency.value / 440)) % 12) + 12) % 12;
+      assert.ok(chord.indexOf(pc) >= 0, 'note at ' + n.time + ' is in the chord');
+    });
   });
   // Rumble is a Skill 1: its soundtrack starts on the bar line where the chart does.
   var part = music.parts[music.parts.length - 1];
@@ -355,12 +394,12 @@ test('leaving in the middle of a phrase drops the notes still queued', function 
   h.api.actions.start();
   h.key('e');
   var bus = h.api.music.chartBus;
-  assert.equal(bus.to, h.api.music.sfxBus);
+  assert.equal(bus.to, h.api.music.musicBus);
   h.key('escape');
   h.api.actions.title();
   assert.equal(h.game.mode, 'title');
   assert.equal(bus.to, null);
-  assert.equal(h.api.music.chartBus.to, h.api.music.sfxBus); // the next fight is heard
+  assert.equal(h.api.music.chartBus.to, h.api.music.musicBus); // the next fight is heard
 });
 
 test('losing the window in a phrase pauses and forgets held keys', function () {
