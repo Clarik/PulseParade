@@ -404,7 +404,7 @@
 
   function makeHero(id) {
     var d = HEROES[id];
-    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null, taunt: 0, weak: 0, poison: null, stunned: false, stunImmune: false };
+    return { id: id, name: d.name, hp: d.maxHp, maxHp: d.maxHp, acted: false, shield: 0, reflect: false, buff: 0, regen: null, taunt: 0, weak: 0, poison: null, stunned: false, stunImmune: false, satOut: false };
   }
 
   function makeEnemy(type, index) {
@@ -476,11 +476,11 @@
     var events = [];
     settleShifts(state);
     state.heroes.forEach(function (h) {
-      h.acted = false; h.shield = 0; h.reflect = false; h.taunt = 0;
+      h.acted = false; h.shield = 0; h.reflect = false; h.taunt = 0; h.satOut = false;
       if (h.stunned && alive(h)) {
         // Stunned by a foe: sits this turn out, and can't be stunned again
         // until it has played.
-        h.acted = true; h.stunned = false; h.stunImmune = true;
+        h.acted = true; h.satOut = true; h.stunned = false; h.stunImmune = true;
         events.push({ type: 'skip', side: 'hero', id: h.id });
       } else h.stunImmune = false;
       if (h.poison && alive(h)) {
@@ -627,6 +627,16 @@
     });
   }
 
+  // The foe a single hit lands on: the chosen one, the next one if it already
+  // fell, or the one whose Stone Wall pulls every single hit onto itself.
+  function struckFoe(state, uid) {
+    var living = livingEnemies(state);
+    var wall = living.filter(function (x) { return x.taunt > 0; })[0];
+    if (wall) return wall;
+    var t = findEnemy(state, uid);
+    return t && alive(t) ? t : living[0] || null;
+  }
+
   function stunEnemy(e, events) {
     if (e.stunImmune) events.push({ type: 'resist', side: 'enemy', id: e.uid });
     else { e.stunned = true; events.push({ type: 'stun', side: 'enemy', id: e.uid }); }
@@ -663,7 +673,7 @@
 
     if (first.kind === 'encore') {
       if (landedShare(grades) >= ENCORE_NEEDS - 1e-9) {
-        var again = state.heroes.filter(function (h) { return alive(h) && h.id !== first.actor && h.acted; });
+        var again = state.heroes.filter(function (h) { return alive(h) && h.id !== first.actor && h.acted && !h.satOut; });
         again.forEach(function (h) {
           h.acted = false;
           events.push({ type: 'encore', side: 'hero', id: h.id });
@@ -698,8 +708,7 @@
         var hit;
         if (first.target === 'all') hit = livingEnemies(state);
         else {
-          var one = findEnemy(state, first.targetUid);
-          if (!one || !alive(one)) one = livingEnemies(state)[0];
+          var one = struckFoe(state, first.targetUid);
           hit = one ? [one] : [];
         }
         hit.forEach(function (e) {
@@ -726,8 +735,7 @@
       if (clean) {
         if (first.stun === 'all') livingEnemies(state).forEach(function (e) { stunEnemy(e, events); });
         else {
-          var e = findEnemy(state, first.targetUid);
-          if (!e || !alive(e)) e = livingEnemies(state)[0];
+          var e = struckFoe(state, first.targetUid);
           if (e) stunEnemy(e, events);
         }
       }
@@ -743,8 +751,8 @@
     livingEnemies(state).forEach(function (e) {
       if (e.poison) {
         damageEnemy(e, e.poison.amount, 'poison', null, events);
-        e.poison.turns -= 1;
-        if (e.poison.turns <= 0 || !alive(e)) e.poison = null;
+        if (e.poison) e.poison.turns -= 1;
+        if (e.poison && e.poison.turns <= 0) e.poison = null;
       }
       if (e.regen && alive(e)) {
         var amt = Math.min(e.maxHp - e.hp, e.regen.amount);
@@ -1007,8 +1015,12 @@
     var dmg = Math.min(e.hp, amount);
     e.hp -= dmg;
     events.push({ type: 'damage', side: 'enemy', id: e.uid, amount: dmg, grade: grade, edge: edge });
-    if (e.hp <= 0) events.push({ type: 'ko', side: 'enemy', id: e.uid });
-    else checkPhase(e, events);
+    if (e.hp <= 0) {
+      // Nothing stays on a fallen foe: a revive brings it back clean.
+      e.shield = 0; e.reflect = false; e.buff = 0; e.regen = null; e.taunt = 0;
+      e.weak = 0; e.poison = null; e.stunned = false; e.stunImmune = false;
+      events.push({ type: 'ko', side: 'enemy', id: e.uid });
+    } else checkPhase(e, events);
   }
 
   // A boss with a second phase enters it once its HP falls to the mark.
@@ -1071,12 +1083,7 @@
       var targets;
       if (note.target === 'all') targets = livingEnemies(state);
       else {
-        var t = findEnemy(state, note.targetUid);
-        // If the chosen enemy already fell, the hit goes to the next one.
-        if (!t || !alive(t)) t = livingEnemies(state)[0];
-        // A foe's Stone Wall pulls single hits onto itself.
-        var wall = livingEnemies(state).filter(function (x) { return x.taunt > 0; })[0];
-        if (wall) t = wall;
+        var t = struckFoe(state, note.targetUid);
         targets = t ? [t] : [];
       }
       // Combo and streak counted before this note, so the first gets no bonus.

@@ -1012,3 +1012,41 @@ test('a damaged or made-up save is refused', function () {
     assert.equal(C.loadRun(run), null, JSON.stringify(bad));
   });
 });
+
+test('nothing stays on a fallen foe, so a revive brings it back clean', function () {
+  var s = C.newGame(1, null, ['mira', 'aria']);
+  var e = s.enemies[0];
+  e.poison = { amount: 9999, turns: 3 }; e.stunned = true; e.weak = 0.4; e.buff = 0.4; e.regen = { amount: 5, turns: 2 }; e.taunt = 0.5;
+  C.beginEnemyTurn(s);
+  assert.equal(e.hp, 0);
+  assert.deepEqual([e.poison, e.regen, e.stunned, e.weak, e.buff, e.taunt, e.shield], [null, null, false, 0, 0, 0, 0]);
+});
+
+test('a foe\'s Stone Wall takes the stun and the dust of a single hit too', function () {
+  [['mira', 'skill2', 'stunned'], ['moth', 'skill1', 'poison']].forEach(function (c) {
+    var s = C.newGame(1, [c[0], 'reed', 'chime'], ['kettle', 'golem']);
+    s.sparks = 6;
+    s.enemies[1].taunt = 0.5;
+    var notes = C.beginHeroAction(s, c[0], c[1], s.enemies[0].uid);
+    notes.forEach(function (n) { n.grade = 'perfect'; C.applyNote(s, n, 'perfect'); });
+    C.finishHeroAction(s, notes);
+    assert.ok(!s.enemies[0][c[2]], c[2] + ' slipped past the wall');
+    assert.ok(s.enemies[1][c[2]]);
+    assert.equal(s.enemies[0].hp, s.enemies[0].maxHp);
+  });
+});
+
+test('Da Capo is for those who played: a stunned hero still sits out', function () {
+  var s = C.newGame(1, ['kettle', 'reed', 'baton']);
+  s.heroes[0].stunned = true;
+  C.startPlayerTurn(s);
+  s.sparks = 6;
+  s.heroes[1].acted = true;
+  var notes = C.beginHeroAction(s, 'baton', 'ult', s.enemies[0].uid);
+  notes.forEach(function (n) { n.grade = 'perfect'; C.applyNote(s, n, 'perfect'); });
+  C.finishHeroAction(s, notes);
+  assert.equal(s.heroes[0].acted, true);
+  assert.equal(s.heroes[1].acted, false);
+  C.startPlayerTurn(s);
+  assert.equal(s.heroes[0].acted, false); // back the turn after
+});

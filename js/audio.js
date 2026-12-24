@@ -401,24 +401,31 @@
   // bass for the left lane, snare for the right, and the tune on the
   // character's instrument. A long note rings for its `hold` seconds. It
   // goes to the music, not the effects, and is queued ahead so it stays on
-  // the beat even if the page stutters.
+  // the beat even if the page stutters. Returns the note's own output, for
+  // dropNote.
   Music.prototype.songNote = function (lane, t, step, voice, hold) {
-    if (!this.ctx || t < this.ctx.currentTime) return;
+    if (!this.ctx || t < this.ctx.currentTime) return null;
+    var out = this.ctx.createGain();
+    out.connect(this.chartBus);
     if (lane === 'L') {
-      this.kick(t, 0.9, this.chartBus);
-      this.bass(midiToHz(this.chordAt(t)[0] - 24), t, this.secondsPerBeat() * 0.4, this.chartBus, hold);
+      this.kick(t, 0.9, out);
+      this.bass(midiToHz(this.chordAt(t)[0] - 24), t, this.secondsPerBeat() * 0.4, out, hold);
     } else {
-      this.snare(t, 0.5, this.chartBus);
+      this.snare(t, 0.5, out);
     }
-    this.lead(midiToHz(this.chartPitch(lane, t, step, voice)), t, voice, hold);
+    this.lead(midiToHz(this.chartPitch(lane, t, step, voice)), t, voice, hold, out);
+    return out;
   };
 
-  Music.prototype.lead = function (hz, t, voice, hold) {
+  // Take a queued note back out of the song (its attacker fell).
+  Music.prototype.dropNote = function (out) { if (out) out.disconnect(); };
+
+  Music.prototype.lead = function (hz, t, voice, hold, bus) {
     var v = VOICES[voice] || VOICES.foe;
     var o = this.ctx.createOscillator();
     o.type = v.type;
     o.frequency.value = hz;
-    var out = this.env(this.chartBus, t, v.vol * LEAD_GAIN, v.decay, hold);
+    var out = this.env(bus, t, v.vol * LEAD_GAIN, v.decay, hold);
     if (v.filter) {
       var f = this.ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = v.filter;

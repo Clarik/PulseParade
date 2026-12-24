@@ -1048,3 +1048,59 @@ test('an offset calibrated before the clock allowed for the sound rising keeps i
   h.key('m'); // saves
   assert.equal(boot({ 'pulseParade.settings.v1': h.store[KEY] }).api.settings.offsetMs, 50); // only once
 });
+
+test('the phrase ends when the whole band has fallen', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.game.state.heroes.forEach(function (x) { x.hp = 1; });
+  h.key('x');
+  var p = h.game.phrase, bus = h.api.music.chartBus;
+  h.game.state.heroes.forEach(function (x, i) { x.hp = i ? 0 : 1; });
+  h.advanceTo(p.notes[0].time + 0.2); // the first hit goes through
+  assert.equal(h.game.phrase, null);
+  assert.equal(bus.to, null); // and its song with it
+  h.wait(0.8);
+  assert.equal(h.game.mode, 'defeat');
+});
+
+test('a hero felled by a mirror shield stops playing', function () {
+  var h = boot();
+  h.api.actions.start();
+  var s = h.game.state;
+  s.enemies.forEach(function (e) { e.shield = 500; e.reflect = true; });
+  s.heroes[0].hp = 1;
+  h.key('q');
+  h.advanceTo(h.game.phrase.notes[0].time);
+  h.press(h.game.phrase.notes[0].lane);
+  h.advanceTo(h.game.phrase.notes[0].time + 0.05);
+  assert.equal(s.heroes[0].hp, 0);
+  assert.equal(h.game.phrase, null);
+  h.wait(0.6);
+  assert.equal(h.game.mode, 'choose');
+  assert.notEqual(h.game.heroId, 'kettle');
+});
+
+test('a foe felled by a mirror shield sends no more notes; the other one does', function () {
+  var h = boot();
+  h.game.foes = ['wisp', 'golem'];
+  h.api.actions.custom();
+  h.api.actions.foes();
+  h.api.actions.fight();
+  var s = h.game.state;
+  s.foeSparks = 0;
+  s.heroes.forEach(function (x) { x.shield = 500; x.reflect = true; });
+  s.enemies[0].hp = 1;
+  h.key('x');
+  var notes = h.game.phrase.notes;
+  var mine = notes.filter(function (n) { return n.attacker === s.enemies[0].uid; });
+  var other = notes.filter(function (n) { return n.attacker !== s.enemies[0].uid; });
+  assert.equal(mine.length, 3);
+  h.advanceTo(mine[0].time + 0.12); // missed: the shield hits back
+  h.sandbox.__frame();
+  assert.equal(s.enemies[0].hp, 0);
+  assert.ok(mine[1].dropped && mine[2].dropped);
+  assert.equal(mine[2].sound.to, null);
+  assert.equal(other[0].judged, false);
+  assert.ok(other[0].sound.to);
+  assert.equal(s.stats.miss, 1);
+});

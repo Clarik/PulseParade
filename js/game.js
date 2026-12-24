@@ -893,7 +893,7 @@
     var steps = { L: 0, R: 0 };
     notes.forEach(function (n) {
       if (n.decoy) return;
-      music.songNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), n.hold ? n.endTime - n.time : 0);
+      n.sound = music.songNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), n.hold ? n.endTime - n.time : 0);
     });
     game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';
@@ -923,7 +923,33 @@
     var now = chartTime();
     R.expireNotes(p.notes, now).forEach(resolveNote);
     R.updateHolds(p.notes, now).forEach(resolveNote);
+    if (cutShort(p)) { music.silence(); endPhrase(); return; }
+    if (p.kind === 'enemy') dropFallen(p);
     if (R.allJudged(p.notes) && now > p.end + 0.35) endPhrase();
+  }
+
+  // Nothing left to play for: the whole band fell, or the hero playing did
+  // (a foe's mirror shield hits back).
+  function cutShort(p) {
+    if (C.partyDown(game.state)) return true;
+    if (p.kind !== 'hero') return false;
+    var actor = C.findHero(game.state, p.notes[0].actor);
+    return !!actor && actor.hp <= 0;
+  }
+
+  // A foe felled by a mirror shield in the middle of its attack: the rest of
+  // its notes never come, and the song leaves them out.
+  function dropFallen(p) {
+    var dropped = false;
+    p.notes.forEach(function (n) {
+      var e = n.judged ? null : C.findEnemy(game.state, n.attacker);
+      if (!e || e.hp > 0) return;
+      n.judged = true; n.holding = false; n.dropped = true;
+      n.foeGrade = 'perfect'; // it earns no Sparks from them
+      music.dropNote(n.sound);
+      dropped = true;
+    });
+    if (dropped) p.end = Math.min(p.end, Math.max(chartTime(), R.lastTime(p.notes.filter(function (n) { return !n.dropped; }))));
   }
 
   function onPress(lane, perfMs) {
