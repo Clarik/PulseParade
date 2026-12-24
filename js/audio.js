@@ -429,21 +429,18 @@
     o.start(t); o.stop(t + Math.max(v.decay, (hold || 0) + HOLD_TAIL) + 0.02);
   };
 
-  // Drum sound for a lane press, right now (only for presses that hit no
-  // note: a note's own sound is already scheduled on the beat).
-  Music.prototype.laneHit = function (lane) {
+  // A press that hits no note: a soft tap, unlike any sound of the song, so
+  // it can't be taken for a beat.
+  Music.prototype.strayTap = function () {
     if (!this.ctx) return;
-    var t = this.ctx.currentTime;
-    if (lane === 'L') this.kick(t, 0.7, this.sfxBus);
-    else this.snare(t, 0.45, this.sfxBus);
+    this.noiseHit(this.ctx.currentTime, 0.12, 0.03, 'bandpass', 900, this.sfxBus);
   };
 
-  // A missed note thuds. Hits make no sound of their own: the note's drum
-  // and melody are already scheduled on the beat, and a chime played at the
-  // key press would reach the speakers late by the device's output delay,
-  // a second note just off the beat every time.
-  Music.prototype.gradeSound = function (grade) {
-    if (!this.ctx || grade !== 'miss') return;
+  // A wrong press (a fake, or a long note let go early) thuds. Hits make no
+  // sound: the song already plays the note on the beat, and a sound at the
+  // key press would reach the speakers late by the device's output delay.
+  Music.prototype.wrongSound = function () {
+    if (!this.ctx) return;
     this.noiseHit(this.ctx.currentTime + 0.01, 0.35, 0.18, 'lowpass', 500, this.sfxBus);
   };
 

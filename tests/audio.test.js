@@ -168,7 +168,7 @@ test('the song plays a chart note at its exact time, on the music volume, and ne
 
 function pitchClass(hz) { return ((Math.round(69 + 12 * Math.log2(hz / 440)) % 12) + 12) % 12; }
 
-test('count-in ticks use the chord playing now, in every song; hits make no extra note', function () {
+test('count-in ticks use the chord playing now, in every song', function () {
   for (var song = 0; song < 5; song++) {
     var sb = load({ value: 0 });
     var m = new sb.Music();
@@ -177,11 +177,6 @@ test('count-in ticks use the chord playing now, in every song; hits make no extr
     for (var bar = 0; bar < 4; bar++) {
       var t = m.origin + bar * 2.4 + 0.3; // inside each bar of the progression
       m.ctx.currentTime = t;
-      m.ctx.started.length = 0;
-      ['perfect', 'great', 'good'].forEach(function (g) { m.gradeSound(g, 'hit'); m.gradeSound(g, 'block'); });
-      assert.equal(m.ctx.started.length, 0, 'a hit plays nothing at the key press');
-      m.gradeSound('miss', 'hit');
-      assert.equal(m.ctx.started.filter(function (x) { return x.kind === 'osc'; }).length, 0);
       m.ctx.started.length = 0;
       m.tick(t + 0.1, true);
       m.tick(t + 0.2, false);
@@ -193,6 +188,16 @@ test('count-in ticks use the chord playing now, in every song; hits make no extr
       });
     }
   }
+});
+
+test('the sounds of a press have no pitch and are effects, not music', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.strayTap();
+  m.wrongSound();
+  assert.equal(m.ctx.started.length, 2);
+  m.ctx.started.forEach(function (x) { assert.equal(x.kind, 'noise'); assert.equal(busOf(m, x.node), 'effects'); });
 });
 
 test('a chart note plays the character\'s instrument on a tone of the chord under it', function () {

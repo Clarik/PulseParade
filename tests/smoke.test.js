@@ -212,7 +212,40 @@ test('a skill gets its slot soundtrack from the next bar, and each note is a cho
   assert.ok(music.origin + (part.step0 + part.steps) * stepLen > notes[notes.length - 1].time);
 });
 
-test('a stray press outside any note still plays a drum right away', function () {
+test('only wrong presses make a sound: not hits, notes gone by, or calibration taps', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('q');
+  var ctx = h.ctx(), notes = h.game.phrase.notes;
+  h.advanceTo(notes[0].time);
+  ctx.started.length = 0;
+  h.press(notes[0].lane);
+  h.release(notes[0].lane);
+  assert.equal(notes[0].grade, 'perfect');
+  h.advanceTo(notes[1].time + 0.2); // let the second go by
+  assert.equal(notes[1].grade, 'miss');
+  assert.equal(ctx.started.length, 0);
+  h.api.actions.title();
+  h.api.actions.calibrate();
+  ctx.started.length = 0;
+  h.press('L');
+  assert.equal(h.game.calib.taps.length, 1);
+  assert.equal(ctx.started.length, 0);
+});
+
+test('pressing a fake thuds at once', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.game.state.enemies = [{ uid: 'lull0', type: 'lull', name: 'Lady Lull', hp: 500, maxHp: 500, element: 'boom' }];
+  h.key('x');
+  var fake = h.game.phrase.notes.filter(function (n) { return n.decoy; })[0];
+  h.advanceTo(fake.time);
+  h.ctx().started.length = 0;
+  h.press(fake.lane);
+  assert.equal(h.ctx().started.length, 1);
+});
+
+test('a stray press outside any note makes a tap right away', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();

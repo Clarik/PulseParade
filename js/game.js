@@ -932,14 +932,13 @@
     if (game.paused) return;
     if (!music.ctx) return;
     if (game.mode === 'calibrate' && game.calib) {
-      music.laneHit(lane);
       game.calib.taps.push(music.perfToContext(perfMs));
       return;
     }
-    if (game.mode !== 'phrase') { music.laneHit(lane); return; }
+    if (game.mode !== 'phrase') { music.strayTap(); return; }
     var t = music.perfToContext(perfMs) - offsetSec();
     var note = R.judgePress(game.phrase.notes, lane, t);
-    if (!note) { music.laneHit(lane); return; }
+    if (!note) { music.strayTap(); return; }
     if (!note.decoy) game.timing.push(note.dt);
     if (note.judged) resolveNote(note);
     else game.judgement = { grade: note.pressGrade, at: performance.now(), text: 'HOLD...', side: sideOf(note, note.pressGrade) };
@@ -969,7 +968,9 @@
     var label = note.decoy ? (note.grade === 'miss' ? 'FAKED OUT' : 'DODGED') : null;
     if (note.hold && note.grade === 'miss') label = 'LET GO TOO EARLY';
     game.judgement = { grade: note.grade, at: nowMs, text: label, side: note.hold ? null : sideOf(note, note.grade) };
-    music.gradeSound(note.grade, note.kind);
+    // A note that went by unpressed stays quiet: it is only known as missed
+    // a moment later, and a thud then would be off the beat.
+    if (note.grade === 'miss' && note.dt !== undefined) music.wrongSound();
     if (note.kind !== 'block') anim(note.actor).bump = nowMs;
     if (note.kind === 'block') anim(note.attacker).bump = nowMs;
     events.forEach(function (e) {

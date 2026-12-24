@@ -77,8 +77,9 @@ under each thumb. While you pick a move, the menu takes their place.
      sparse minor one for the foes' turn. The battle loop comes back on the
      bar after.
    - Your key press makes no sound when it hits a note (it would reach the
-     speakers late); a miss thuds, and a press that hits no note plays its
-     drum. The music volume covers the song and your notes in it, the effects
+     speakers late), and a note you let go by stays quiet. Only a wrong press
+     is heard: a thud for a fake or a long note let go early, a soft tap when
+     there was no note. The music volume covers the song and your notes in it, the effects
      volume the rest.
 3. **Sparks.** The band shares up to 6 Sparks (you start with 2). Basic and
    Skill 1 earn 1 Spark when at least 25% of their notes are Great or Perfect
