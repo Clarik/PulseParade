@@ -30,6 +30,8 @@
   var SETTINGS_KEY = 'pulseParade.settings.v1';
   var DEFAULT_FOES = ['moth', 'slug'];
   var GROUND_Y = 290;
+  var RESUME_COUNT = 3;         // counted before a paused phrase goes on ...
+  var RESUME_COUNT_MS = 600;    // ... this long each
 
   var canvas = document.getElementById('stage');
   var g = canvas.getContext('2d');
@@ -47,6 +49,8 @@
   var game = {
     mode: 'title',       // title | select | foes | calibrate | choose | phrase | between | waveclear | victory | defeat
     paused: false,
+    pausedAt: 0,         // performance.now() when the pause began
+    countdown: null,     // performance.now() when a paused phrase goes on (still paused until then)
     state: null,         // Combat state
     heroId: null,        // hero picked in the menu
     targetUid: null,     // enemy picked as target
@@ -149,6 +153,7 @@
     game.phrase = null;
     hideMenu();
     music.stop();
+    music.silence();
     showScreen(
       '<h1>PULSE PARADE</h1>' +
       '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
@@ -441,9 +446,13 @@
   }
 
   function pause() {
-    if (game.paused || !inBattle()) return;
-    game.paused = true;
-    music.suspend();
+    if (game.countdown) game.countdown = null; // paused again during the count
+    else if (game.paused || !inBattle()) return;
+    else {
+      game.paused = true;
+      game.pausedAt = performance.now();
+      music.suspend();
+    }
     hideMenu();
     showScreen(
       '<h2>Paused</h2>' + settingsHtml() +
@@ -453,10 +462,25 @@
   }
 
   function resume() {
-    if (!game.paused) return;
-    game.paused = false;
+    if (!game.paused || game.countdown) return;
     hideScreen();
+    // In the middle of a phrase, count down first: notes may be right on the line.
+    if (game.mode === 'phrase') { game.countdown = performance.now() + RESUME_COUNT * RESUME_COUNT_MS; return; }
+    unpause();
+  }
+
+  function unpause() {
+    var away = performance.now() - game.pausedAt;
+    game.paused = false;
+    game.countdown = null;
+    // Delayed steps and banners wait out the pause.
+    if (game.next) game.next.at += away;
+    if (game.banner) game.banner.at += away;
     music.resume();
+    if (game.mode === 'phrase') {
+      // A long note goes on only if its key is down again by now.
+      ['L', 'R'].forEach(function (lane) { if (!game.padHeld[lane]) letGo(lane, music.audibleTime()); });
+    }
     if (game.mode === 'choose') renderMenu();
   }
 
@@ -806,9 +830,9 @@
   }
 
   function onPress(lane, perfMs) {
-    if (game.paused) return;
     game.padLit[lane] = performance.now();
     game.padHeld[lane] = true;
+    if (game.paused) return;
     if (!music.ctx) return;
     if (game.mode === 'calibrate' && game.calib) {
       music.laneHit(lane);
@@ -826,7 +850,12 @@
   function onRelease(lane, perfMs) {
     game.padHeld[lane] = false;
     if (game.paused || game.mode !== 'phrase' || !music.ctx) return;
-    var note = R.releasePress(game.phrase.notes, lane, music.perfToContext(perfMs) - offsetSec());
+    letGo(lane, music.perfToContext(perfMs));
+  }
+
+  // The key of a lane is up at audio time `t`: ends a long note, if one is held.
+  function letGo(lane, t) {
+    var note = R.releasePress(game.phrase.notes, lane, t - offsetSec());
     if (note) resolveNote(note);
   }
 
@@ -1004,6 +1033,7 @@
     drawFloaters(nowMs);
     drawJudgement(nowMs);
     drawBanner(nowMs);
+    drawCountdown(nowMs);
   }
 
   // 1 right on a beat, fading to 0 before the next.
@@ -1634,6 +1664,25 @@
     g.globalAlpha = 1;
   }
 
+  // 3, 2, 1 over the highway before a paused phrase goes on.
+  function drawCountdown(nowMs) {
+    if (!game.countdown) return;
+    var left = (game.countdown - nowMs) / RESUME_COUNT_MS;
+    if (left <= 0) return;
+    var n = Math.ceil(left);
+    var cy = (HIGHWAY.top + HIGHWAY.bottom) / 2;
+    g.fillStyle = '#120e1bcc';
+    g.beginPath(); g.arc(W / 2, cy, 58, 0, Math.PI * 2); g.fill();
+    g.textAlign = 'center';
+    g.fillStyle = '#ffe066';
+    g.font = 'bold ' + Math.round(56 + (left - n + 1) * 18) + 'px Trebuchet MS, sans-serif';
+    g.fillText(n, W / 2, cy + 22);
+    var holding = game.phrase && game.phrase.notes.some(function (x) { return x.holding && !game.padHeld[x.lane]; });
+    if (!holding) return;
+    g.font = 'bold 15px Trebuchet MS, sans-serif';
+    g.fillText('Hold the long note\'s key again', W / 2, HIGHWAY.bottom + 24);
+  }
+
   function roundRect(x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y);
@@ -1647,6 +1696,7 @@
   // ---- Main loop -------------------------------------------------------------------------
 
   function frame() {
+    if (game.countdown && performance.now() >= game.countdown) unpause();
     if (!game.paused) {
       if (game.mode === 'phrase') updatePhrase();
       else if (game.mode === 'calibrate' && game.calib) updateCalibration(music.audibleTime());
@@ -1678,7 +1728,7 @@
     fight: startCustom,
     rematch: startCustom,
     calibrate: startCalibration,
-    title: function () { game.paused = false; music.resume(); showTitle(); },
+    title: function () { game.paused = false; game.countdown = null; game.next = null; showTitle(); music.resume(); },
     resume: resume,
     nextwave: function () {
       C.nextWave(game.state);
@@ -1770,7 +1820,7 @@
     if (k === 'h') { setHints(hintsEl.classList.contains('hidden')); return; }
     if (k === 'm') { setMuted(!settings.muted); return; }
     if (k === 'escape' && game.allyPick && game.mode === 'choose' && !game.paused) { cancelAlly(); return; }
-    if (k === 'escape' || k === 'p') { if (game.paused) resume(); else pause(); return; }
+    if (k === 'escape' || k === 'p') { if (game.paused && !game.countdown) resume(); else pause(); return; }
     if (k === 'enter' && !screenEl.classList.contains('hidden')) {
       var primary = screenEl.querySelector('button.primary');
       if (primary) { e.preventDefault(); primary.click(); }
@@ -1813,6 +1863,13 @@
   window.addEventListener('keyup', function (e) {
     var lane = KEY_LANES[e.key.toLowerCase()];
     if (lane) onRelease(lane, e.timeStamp);
+  });
+
+  // Another window took over: the keys go there now, so don't let notes run
+  // past, and forget keys that were down (their keyup never arrives).
+  window.addEventListener('blur', function () {
+    if (game.mode === 'phrase') pause();
+    ['L', 'R'].forEach(function (lane) { if (game.padHeld[lane]) onRelease(lane, performance.now()); });
   });
 
   document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });

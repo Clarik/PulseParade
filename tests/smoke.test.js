@@ -229,8 +229,112 @@ test('pause freezes the music clock and resume continues', function () {
   h.sandbox.__frame();
   assert.equal(h.api.music.audibleTime(), t);
   h.key('escape');
+  h.tick(2); // the 3, 2, 1 before a phrase goes on
   assert.equal(h.game.paused, false);
   assert.equal(h.game.mode, 'phrase');
+});
+
+test('a paused phrase counts down before it goes on; Esc in the count pauses again', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('q');
+  h.key('escape');
+  var t = h.api.music.audibleTime();
+  h.key('escape');
+  assert.ok(h.game.countdown);
+  h.tick(1.5);
+  assert.equal(h.game.paused, true);
+  assert.equal(h.api.music.audibleTime(), t); // no note has moved
+  h.key('escape');
+  assert.equal(h.game.countdown, null);
+  assert.ok(h.els.screen.innerHTML.indexOf('Paused') >= 0);
+  h.tick(5);
+  assert.equal(h.game.paused, true);
+  h.key('escape');
+  h.tick(2);
+  assert.equal(h.game.paused, false);
+  assert.equal(h.ctx().state, 'running');
+});
+
+test('pausing while you choose a move goes straight back', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('escape');
+  h.key('escape');
+  assert.equal(h.game.paused, false);
+  assert.equal(h.game.countdown, null);
+});
+
+// Presses Brio's first long note, holds it 0.1 s, then pauses.
+function pausedHold() {
+  var h = boot();
+  h.game.pick = ['brio', 'reed', 'chime'];
+  h.api.actions.start();
+  h.key('q');
+  var n = h.game.phrase.notes[0];
+  h.advanceTo(n.time);
+  h.press('L');
+  h.advanceTo(n.time + 0.1);
+  h.key('escape');
+  return { h: h, note: n };
+}
+
+test('letting go of a long note while paused is a miss, not a free Perfect', function () {
+  var p = pausedHold();
+  p.h.release('L');
+  p.h.key('escape');
+  p.h.tick(2);
+  assert.equal(p.note.grade, 'miss');
+});
+
+test('a long note goes on after a pause if its key is down again by the end of the count', function () {
+  var p = pausedHold();
+  p.h.release('L');
+  p.h.key('escape');
+  p.h.tick(1);
+  p.h.press('L');
+  p.h.tick(1);
+  assert.equal(p.note.judged, false);
+  p.h.advanceTo(p.note.endTime + 0.02);
+  assert.equal(p.note.grade, 'perfect');
+});
+
+test('the wait between phrases stands still while paused', function () {
+  var h = boot();
+  h.api.actions.start();
+  var ran = false;
+  h.game.mode = 'between';
+  h.game.next = { at: h.sandbox.performance.now() + 300, fn: function () { ran = true; h.game.mode = 'choose'; } };
+  h.key('escape');
+  h.tick(10);
+  h.key('escape');
+  h.sandbox.__frame();
+  assert.equal(ran, false);
+  h.tick(0.4);
+  assert.equal(ran, true);
+});
+
+test('leaving in the middle of a phrase drops the notes still queued', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('e');
+  var bus = h.api.music.chartBus;
+  assert.equal(bus.to, h.api.music.sfxBus);
+  h.key('escape');
+  h.api.actions.title();
+  assert.equal(h.game.mode, 'title');
+  assert.equal(bus.to, null);
+  assert.equal(h.api.music.chartBus.to, h.api.music.sfxBus); // the next fight is heard
+});
+
+test('losing the window in a phrase pauses and forgets held keys', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.key('q');
+  h.press('L');
+  h.sandbox.on_blur();
+  assert.equal(h.game.paused, true);
+  assert.equal(h.game.padHeld.L, false);
 });
 
 test('calibration measures how late taps land and saves the offset', function () {

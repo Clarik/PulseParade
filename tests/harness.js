@@ -45,7 +45,7 @@ function param() {
 function audioNode() {
   var ctx = this && this.started ? this : null;
   var n = {
-    connect: function () {}, frequency: param(), gain: param(), stop: function () {},
+    connect: function (to) { n.to = to; }, disconnect: function () { n.to = null; }, frequency: param(), gain: param(), stop: function () {},
     start: function (t) { if (ctx) { ctx.started.push(t); ctx.sounds.push({ time: t, node: n }); } }
   };
   return n;
@@ -119,6 +119,8 @@ function boot(saved) {
       }
       sandbox.__frame();
     },
+    // Let time pass without the audio clock (as while paused), then run a frame.
+    tick: function (sec) { perf.now += sec * 1000; sandbox.__frame(); },
     wait: function (sec) {
       var ctx = ctxRef.ctx;
       var steps = Math.ceil(sec / 0.05);

@@ -78,6 +78,7 @@
     this.master = null;
     this.musicBus = null;
     this.sfxBus = null;
+    this.chartBus = null; // sounds queued ahead (chart notes, count-ins); see silence()
     this.noise = null;
     this.timer = null;
     this.playing = false;
@@ -106,6 +107,8 @@
     this.musicBus.connect(this.master);
     this.sfxBus = ctx.createGain();
     this.sfxBus.connect(this.master);
+    this.chartBus = ctx.createGain();
+    this.chartBus.connect(this.sfxBus);
     this.applyLevels();
     // One second of white noise, reused by drums.
     var len = ctx.sampleRate;
@@ -178,6 +181,15 @@
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.playing = false;
+  };
+
+  // Drop every sound queued ahead: a phrase queues all its notes when it
+  // starts, so leaving in the middle would let the rest ring on.
+  Music.prototype.silence = function () {
+    if (!this.ctx) return;
+    this.chartBus.disconnect();
+    this.chartBus = this.ctx.createGain();
+    this.chartBus.connect(this.sfxBus);
   };
 
   Music.prototype.stepTime = function (step) {
@@ -364,7 +376,7 @@
   // two octaves up, so it sits in the song's key.
   Music.prototype.tick = function (t, accent) {
     var root = this.chordAt(t)[0];
-    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.sfxBus);
+    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.chartBus);
   };
 
   // The drum part of a chart note, scheduled ahead at its exact time t on
@@ -377,11 +389,11 @@
       o.type = 'sine';
       o.frequency.setValueAtTime(200, t);
       o.frequency.exponentialRampToValueAtTime(110, t + 0.14);
-      o.connect(this.env(this.sfxBus, t, 0.4, 0.2));
+      o.connect(this.env(this.chartBus, t, 0.4, 0.2));
       o.start(t); o.stop(t + 0.22);
     } else {
       // No pitch: a fixed tone here clashed with the key of most songs.
-      this.noiseHit(t, 0.3, 0.07, 'bandpass', 2600, this.sfxBus);
+      this.noiseHit(t, 0.3, 0.07, 'bandpass', 2600, this.chartBus);
     }
   };
 
@@ -404,7 +416,7 @@
     var o = this.ctx.createOscillator();
     o.type = v.type;
     o.frequency.value = midiToHz(this.chartPitch(lane, t, step, voice));
-    var out = this.env(this.sfxBus, t, v.vol, len);
+    var out = this.env(this.chartBus, t, v.vol, len);
     if (v.filter) {
       var f = this.ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = v.filter;
