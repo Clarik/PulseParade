@@ -1010,6 +1010,17 @@
 
   // ---- Drawing ------------------------------------------------------------------------------
 
+  // Give the canvas as many real pixels as it covers on screen (up to 2x),
+  // so it stays sharp on phones and high-density displays. Everything is
+  // still drawn in 960 x 600 units.
+  function fitCanvas() {
+    var r = canvas.getBoundingClientRect();
+    var k = Math.max(1, Math.min(2, r.width * (window.devicePixelRatio || 1) / W));
+    var w = Math.round(W * k);
+    if (canvas.width !== w) { canvas.width = w; canvas.height = Math.round(H * k); }
+    g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  }
+
   function draw() {
     var nowMs = performance.now();
     var t = music.ctx ? music.audibleTime() : nowMs / 1000;
@@ -1153,6 +1164,18 @@
     g.restore();
   }
 
+  // A name centred under a fighter, its element badge just left of it.
+  function drawName(name, element, x, y) {
+    g.fillText(name, x + 9, y);
+    drawElement(element, x - textWidth(name, 8) / 2 - 6, y - 5, 7);
+  }
+
+  // Width of `text` in the current font (`per` px a letter when unknown).
+  function textWidth(text, per) {
+    var m = g.measureText(text);
+    return m && m.width ? m.width : text.length * per;
+  }
+
   function drawHpBar(x, y, hp, max, color) {
     var w = 80, h = 8;
     g.fillStyle = '#00000088';
@@ -1215,8 +1238,7 @@
     g.font = 'bold 14px Trebuchet MS, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f3eefc';
-    g.fillText(d.name, p.x, p.y + 60);
-    drawElement(d.element, p.x - 44, p.y + 55, 7);
+    drawName(d.name, d.element, p.x, p.y + 60);
     drawHpBar(p.x, p.y + 68, h.hp, h.maxHp, '#7ee081');
   }
 
@@ -1366,7 +1388,28 @@
       g.beginPath(); g.moveTo(8, -36); g.lineTo(44, -14); g.stroke();
       g.fillStyle = '#5b3d1b';
       for (var i = 0; i < 3; i++) { g.beginPath(); g.arc(22 + i * 8, -27 + i * 5, 1.6, 0, Math.PI * 2); g.fill(); }
+    } else if (id === 'aria') {
+      // microphone, held up to sing
+      g.strokeStyle = '#4a4460'; g.lineWidth = 6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(30, -4); g.lineTo(23, -22); g.stroke();
+      g.lineCap = 'butt';
+      g.fillStyle = '#d9d6e6';
+      g.beginPath(); g.arc(20, -29, 8, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#8f8aa6'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(13, -27); g.lineTo(27, -31); g.moveTo(18, -36); g.lineTo(22, -22); g.stroke();
+      g.fillStyle = '#f6d9b8';
+      g.beginPath(); g.arc(29, -8, 6, 0, Math.PI * 2); g.fill();
+    } else if (id === 'baton') {
+      // conductor's baton, raised for the next beat
+      g.strokeStyle = '#fff8e6'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(30, -12); g.lineTo(50, -52); g.stroke();
+      g.lineCap = 'butt';
+      g.fillStyle = '#a5651f';
+      g.beginPath(); g.ellipse(29, -10, 5, 8, 0.45, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#f6d9b8';
+      g.beginPath(); g.arc(29, -6, 6, 0, Math.PI * 2); g.fill();
     } else {
+      // chime's bell
       g.fillStyle = '#ffd34d';
       g.beginPath();
       g.moveTo(24, -24); g.quadraticCurveTo(36, -24, 38, 2); g.lineTo(10, 2); g.quadraticCurveTo(12, -24, 24, -24);
@@ -1421,8 +1464,7 @@
       g.font = 'bold 14px Trebuchet MS, sans-serif';
       g.textAlign = 'center';
       g.fillStyle = '#f3eefc';
-      g.fillText(e.name, p.x, p.y + 60);
-      drawElement(e.element, p.x - 58, p.y + 55, 7);
+      drawName(e.name, e.element, p.x, p.y + 60);
       drawHpBar(p.x, p.y + 68, e.hp, e.maxHp, '#ff6b6b');
     }
   }
@@ -1564,8 +1606,7 @@
   // The tell above an enemy's first note, e.g. "SLAM: hold it!".
   function drawTag(text, x) {
     g.font = 'bold 13px Trebuchet MS, sans-serif';
-    var m = g.measureText(text);
-    var w = m && m.width ? m.width : text.length * 7;
+    var w = textWidth(text, 7);
     var tx = Math.max(HIGHWAY.left + 4, Math.min(x - w / 2 - 6, HIGHWAY.right - w - 16));
     g.fillStyle = '#ff5c5cdd';
     roundRect(tx, HIGHWAY.top + 2, w + 12, 18, 9); g.fill();
@@ -1876,6 +1917,8 @@
 
   // ---- Boot ---------------------------------------------------------------------------------
 
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
   setHints(settings.hints);
   showTitle();
   requestAnimationFrame(frame);

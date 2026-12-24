@@ -234,6 +234,18 @@ test('pause freezes the music clock and resume continues', function () {
   assert.equal(h.game.mode, 'phrase');
 });
 
+test('the canvas gets more pixels on a high-density screen, up to 2x', function () {
+  var h = boot();
+  assert.equal(h.els.stage.width, 960);
+  h.sandbox.devicePixelRatio = 1.5;
+  h.sandbox.on_resize();
+  assert.equal(h.els.stage.width, 1440);
+  assert.equal(h.els.stage.height, 900);
+  h.sandbox.devicePixelRatio = 3;
+  h.sandbox.on_resize();
+  assert.equal(h.els.stage.width, 1920);
+});
+
 test('a paused phrase counts down before it goes on; Esc in the count pauses again', function () {
   var h = boot();
   h.api.actions.start();

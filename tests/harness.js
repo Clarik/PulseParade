@@ -11,6 +11,8 @@ function fakeElement(id) {
   var attrs = {};
   return {
     id: id,
+    width: id === 'stage' ? 960 : 0,
+    height: id === 'stage' ? 600 : 0,
     innerHTML: '',
     textContent: '',
     disabled: false,
