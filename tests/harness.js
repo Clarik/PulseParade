@@ -87,7 +87,8 @@ function boot(saved) {
     requestAnimationFrame: function (fn) { sandbox.__frame = fn; },
     localStorage: {
       getItem: function (k) { return k in store ? store[k] : null; },
-      setItem: function (k, v) { store[k] = String(v); }
+      setItem: function (k, v) { store[k] = String(v); },
+      removeItem: function (k) { delete store[k]; }
     },
     document: {
       hidden: false,

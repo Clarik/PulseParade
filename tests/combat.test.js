@@ -977,3 +977,38 @@ test('Skill 2 and the Ultimate are harder than the Basic: more notes and 16ths o
     });
   });
 });
+
+test('a saved run comes back as the start of the next wave, like nextWave', function () {
+  var s = C.newGame(1, ['brio', 'tamba', 'aria']);
+  s.wave = 2;
+  s.heroes[0].hp = 40;
+  s.heroes[1].hp = 0;
+  s.sparks = 5;
+  s.bestCombo = 31;
+  s.stats.perfect = 12;
+  var back = C.loadRun(JSON.parse(JSON.stringify(C.saveRun(s))), 1);
+  C.nextWave(s);
+  assert.equal(back.wave, 3);
+  assert.deepEqual(back.heroes.map(function (h) { return [h.id, h.hp]; }), s.heroes.map(function (h) { return [h.id, h.hp]; }));
+  assert.deepEqual(back.enemies, s.enemies);
+  assert.equal(back.sparks, 5);
+  assert.equal(back.bestCombo, 31);
+  assert.equal(back.stats.perfect, 12);
+});
+
+test('custom battles and a won campaign are not saved', function () {
+  assert.equal(C.saveRun(C.newGame(1, null, ['moth'])), null);
+  var s = C.newGame(1);
+  s.wave = BOSS_WAVE;
+  assert.equal(C.saveRun(s), null);
+});
+
+test('a damaged or made-up save is refused', function () {
+  var good = C.saveRun(C.newGame(1));
+  assert.ok(C.loadRun(good));
+  [null, 7, {}, { wave: 99 }, { wave: 1.5 }, { wave: -1 }, { party: ['kettle'] }, { party: ['kettle', 'reed', 'nobody'] },
+    { hp: [1, 1] }, { hp: [1, 1, 9999] }, { hp: [1, 1, 0] }, { hp: [1, 1, 'x'] }, { sparks: 99 }, { sparks: null }].forEach(function (bad) {
+    var run = bad && typeof bad === 'object' && Object.keys(bad).length ? Object.assign({}, good, bad) : bad;
+    assert.equal(C.loadRun(run), null, JSON.stringify(bad));
+  });
+});

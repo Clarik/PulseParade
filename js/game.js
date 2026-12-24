@@ -28,6 +28,7 @@
   var SKILL_LABEL = { basic: 'Basic', skill1: 'Skill 1', skill2: 'Skill 2', ult: 'Ultimate' };
   var SPARK_COLOR = '#ffd84a';
   var SETTINGS_KEY = 'pulseParade.settings.v1';
+  var RUN_KEY = 'pulseParade.run.v1';
   var DEFAULT_FOES = ['moth', 'slug'];
   var GROUND_Y = 290;
   var TIMING_MIN = 12;          // presses needed before the results talk about your timing
@@ -96,6 +97,22 @@
 
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
+  }
+
+  // The campaign is saved as each wave is cleared, so an older run stays
+  // until a new one has got somewhere.
+  function saveRun(run) {
+    if (!run) return;
+    try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) { /* ignore */ }
+  }
+
+  // The saved campaign as a fresh state, or null.
+  function savedRun() {
+    try { return C.loadRun(JSON.parse(localStorage.getItem(RUN_KEY) || 'null')); } catch (e) { return null; }
+  }
+
+  function clearRun() {
+    try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ }
   }
 
   function settingsHtml() {
@@ -168,11 +185,16 @@
     hideMenu();
     music.stop();
     music.silence();
+    var run = savedRun();
     showScreen(
       '<h1>PULSE PARADE</h1>' +
       '<p>The Hush has stolen the festival\'s music. Lead the parade band and play it back, one beat at a time. ' +
       'The closer you land on the beat, the harder your heroes hit.</p>' +
-      '<div class="buttons"><button class="primary" data-action="select">Campaign<small>' + (C.WAVES.length - 1) + ' waves and the boss</small></button>' +
+      '<div class="buttons">' +
+      (run ? '<button class="primary" data-action="continue">Continue<small>wave ' + (run.wave + 1) + ' of ' + C.WAVES.length + ': ' +
+        run.heroes.map(function (h) { return h.name; }).join(', ') + '</small></button>' : '') +
+      '<button' + (run ? '' : ' class="primary"') + ' data-action="select">' + (run ? 'New campaign' : 'Campaign') +
+      '<small>' + (C.WAVES.length - 1) + ' waves and the boss</small></button>' +
       '<button data-action="custom">Custom battle<small>pick your band and your opponents</small></button>' +
       '<button data-action="calibrate">Calibrate timing</button></div>' +
       settingsHtml() +
@@ -375,6 +397,24 @@
     enterChoose();
   }
 
+  // Go on with the saved campaign, from the start of its wave.
+  function continueRun() {
+    var s = savedRun();
+    if (!s) { showTitle(); return; }
+    music.init();
+    hideScreen();
+    game.custom = false;
+    game.pick = s.heroes.map(function (h) { return h.id; });
+    game.state = s;
+    game.phaseShift = null;
+    game.floaters = [];
+    game.anims = {};
+    game.timing = [];
+    startWaveMusic();
+    showBanner('Wave ' + (s.wave + 1), 'The parade picks up where it left off');
+    enterChoose();
+  }
+
   function startWaveMusic() {
     var w = C.currentWave(game.state);
     music.start(w.bpm, w.song);
@@ -382,6 +422,7 @@
 
   function showWaveClear() {
     game.mode = 'waveclear';
+    saveRun(C.saveRun(game.state));
     hideMenu();
     showScreen(
       '<h2>Wave ' + (game.state.wave + 1) + ' cleared!</h2>' +
@@ -443,6 +484,7 @@
 
   function showVictory() {
     if (game.state.custom) { showResult(true); return; }
+    clearRun();
     game.mode = 'victory';
     hideMenu();
     showScreen(
@@ -457,6 +499,12 @@
 
   function showDefeat() {
     if (game.state.custom) { showResult(false); return; }
+    // Continuing later is worth the same as Retry: this wave with a fresh band.
+    if (game.state.wave > 0) {
+      var s = game.state;
+      saveRun({ wave: s.wave, party: s.heroes.map(function (h) { return h.id; }), hp: s.heroes.map(function (h) { return h.maxHp; }),
+        sparks: C.SPARK_START, bestCombo: s.bestCombo, stats: s.stats });
+    }
     game.mode = 'defeat';
     hideMenu();
     showScreen(
@@ -498,7 +546,7 @@
     showScreen(
       '<h2>Paused</h2>' + settingsHtml() +
       '<div class="buttons"><button class="primary" data-action="resume">Resume</button>' +
-      '<button data-action="title">Quit to title</button></div>'
+      '<button data-action="title">Quit to title' + (game.state.wave > 0 ? '<small>Continue takes you back to this wave</small>' : '') + '</button></div>'
     );
   }
 
@@ -1735,12 +1783,14 @@
     g.textAlign = 'left';
     g.fillStyle = GRADE_COLOR[j.grade];
     var text = j.text || GRADE_TEXT[j.grade];
-    g.fillText(text, HIT_X + 45, HIGHWAY.top - 10);
+    // Under the lanes, by the rings: above them it covered the band's health.
+    var x = HIT_X - 32, y = HIGHWAY.bottom + 38;
+    g.fillText(text, x, y);
     if (j.side) {
-      var x = HIT_X + 55 + textWidth(text, 22);
+      var after = x + 10 + textWidth(text, 22);
       g.font = 'bold 17px Trebuchet MS, sans-serif';
       g.fillStyle = '#f3eefc';
-      g.fillText(j.side, x, HIGHWAY.top - 10);
+      g.fillText(j.side, after, y);
     }
     g.globalAlpha = 1;
   }
@@ -1816,6 +1866,7 @@
 
   var actions = {
     start: startGame,
+    'continue': continueRun,
     select: function () { showSelect(false); },
     custom: function () { showSelect(true); },
     pick: function (el) { togglePick(el.getAttribute('data-id')); },

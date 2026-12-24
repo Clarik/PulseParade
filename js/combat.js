@@ -542,12 +542,47 @@
   }
 
   // Between waves: downed heroes get back up, everyone heals a bit.
+  function restedHp(h) {
+    if (h.hp <= 0) return Math.round(h.maxHp * REVIVE_FRACTION);
+    return Math.min(h.maxHp, h.hp + Math.round(h.maxHp * WAVE_HEAL_FRACTION));
+  }
+
   function nextWave(state) {
-    state.heroes.forEach(function (h) {
-      if (h.hp <= 0) h.hp = Math.round(h.maxHp * REVIVE_FRACTION);
-      else h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * WAVE_HEAL_FRACTION));
-    });
+    state.heroes.forEach(function (h) { h.hp = restedHp(h); });
     startWave(state, state.wave + 1);
+  }
+
+  // A campaign as plain data, to go on with later (null for a custom battle,
+  // which is one fight). Kept when a wave is cleared: the save is the start of
+  // the next one, with the band rested.
+  function saveRun(state) {
+    if (state.custom || isLastWave(state)) return null;
+    var stats = {};
+    for (var k in state.stats) stats[k] = state.stats[k];
+    return {
+      wave: state.wave + 1, party: state.heroes.map(function (h) { return h.id; }),
+      hp: state.heroes.map(restedHp),
+      sparks: state.sparks, bestCombo: state.bestCombo, stats: stats
+    };
+  }
+
+  function wholeUpTo(n, max) { return typeof n === 'number' && n >= 0 && n <= max && Math.floor(n) === n; }
+
+  // The state a saved run stands for, or null when it isn't a valid one
+  // (it comes from browser storage, so nothing in it is taken for granted).
+  function loadRun(run, seed) {
+    if (!run || !validParty(run.party) || !wholeUpTo(run.wave, WAVES.length - 1)) return null;
+    if (!Array.isArray(run.hp) || run.hp.length !== PARTY_SIZE || !wholeUpTo(run.sparks, SPARK_MAX)) return null;
+    var state = newGame(seed, run.party);
+    for (var i = 0; i < PARTY_SIZE; i++) {
+      if (!wholeUpTo(run.hp[i], state.heroes[i].maxHp) || run.hp[i] === 0) return null;
+      state.heroes[i].hp = run.hp[i];
+    }
+    state.sparks = run.sparks;
+    if (wholeUpTo(run.bestCombo, Infinity)) state.bestCombo = run.bestCombo;
+    for (var k in state.stats) if (run.stats && wholeUpTo(run.stats[k], Infinity)) state.stats[k] = run.stats[k];
+    startWave(state, run.wave);
+    return state;
   }
 
   function findHero(state, id) {
@@ -1124,7 +1159,7 @@
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,
     healAmount: healAmount, blockedDamage: blockedDamage,
     landedShare: landedShare, sparksEarned: sparksEarned, buffSize: buffSize,
-    validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave,
+    validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave, saveRun: saveRun, loadRun: loadRun,
     startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
     waveCleared: waveCleared, partyDown: partyDown, isLastWave: isLastWave,

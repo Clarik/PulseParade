@@ -908,3 +908,62 @@ test('Enter leaves a focused button to the browser', function () {
   h.key('Enter');
   assert.equal(clicks, 1);
 });
+
+var RUN = 'pulseParade.run.v1';
+
+// Plays with perfect hits until the game reaches `mode`.
+function playUntil(h, mode) {
+  for (var i = 0; i < 400 && h.game.mode !== mode; i++) {
+    if (h.game.mode === 'choose') h.key(h.game.state.sparks >= 4 ? 'r' : 'q');
+    else if (h.game.mode === 'phrase') h.playPhrase(0);
+    else if (h.game.mode === 'waveclear') h.api.actions.nextwave();
+    else h.wait(0.05);
+  }
+  assert.equal(h.game.mode, mode);
+}
+
+test('a cleared wave is saved; Continue in a new tab goes on from the next one', function () {
+  var h = boot();
+  assert.equal(h.els.screen.innerHTML.indexOf('data-action="continue"'), -1);
+  h.api.actions.start();
+  playUntil(h, 'waveclear');
+  var h2 = boot(h.store); // the tab was closed right here
+  assert.ok(h2.els.screen.innerHTML.indexOf('class="primary" data-action="continue"') >= 0);
+  assert.ok(h2.els.screen.innerHTML.indexOf('wave 2 of 6: Kettle, Reed, Chime') >= 0);
+  h2.api.actions['continue']();
+  assert.equal(h2.game.mode, 'choose');
+  assert.equal(h2.game.state.wave, 1);
+  assert.equal(h2.api.music.bpm, 106);
+  // Winning uses the save up.
+  playUntil(h2, 'victory');
+  assert.equal(h2.store[RUN], undefined);
+});
+
+test('after a defeat Continue offers the same wave with a fresh band', function () {
+  var h = boot();
+  h.api.actions.start();
+  playUntil(h, 'waveclear');
+  h.api.actions.nextwave();
+  for (var i = 0; i < 200 && h.game.mode !== 'defeat'; i++) {
+    if (h.game.mode === 'choose') h.key('x');
+    else if (h.game.mode === 'phrase') h.playPhrase(null);
+    else h.wait(0.05);
+  }
+  assert.equal(h.game.mode, 'defeat');
+  h.api.actions.title();
+  h.api.actions['continue']();
+  assert.equal(h.game.state.wave, 1);
+  h.game.state.heroes.forEach(function (x) { assert.equal(x.hp, x.maxHp); });
+});
+
+test('a broken save and a custom battle leave the title as it was', function () {
+  var h = boot({ 'pulseParade.run.v1': '{"wave":3' });
+  assert.equal(h.els.screen.innerHTML.indexOf('data-action="continue"'), -1);
+  h.api.actions['continue']();
+  assert.equal(h.game.mode, 'title');
+  h.game.foes = ['wisp'];
+  h.store[RUN] = 'mine';
+  h.api.actions.fight();
+  playUntil(h, 'victory');
+  assert.equal(h.store[RUN], 'mine');
+});
