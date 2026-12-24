@@ -45,8 +45,9 @@ Skills aimed at a bandmate (Aria's heals, Baton's Cue) ask who first: pick
 them with **Left / Right**, their number, or a click, then **Enter**. **Esc**
 cancels.
 
-The two big **F** and **J** pads under the screen do the same as the keys,
-for mouse and touch.
+The two big **F** and **J** pads do the same as the keys, for mouse and touch.
+On a phone held upright they sit under the stage; on its side there is one
+under each thumb. While you pick a move, the menu takes their place.
 
 ## How a fight works
 

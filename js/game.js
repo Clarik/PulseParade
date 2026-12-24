@@ -33,6 +33,7 @@
   var RESUME_COUNT = 3;         // counted before a paused phrase goes on ...
   var RESUME_COUNT_MS = 600;    // ... this long each
 
+  var appEl = document.getElementById('app');
   var canvas = document.getElementById('stage');
   var g = canvas.getContext('2d');
   var menuEl = document.getElementById('menu');
@@ -73,7 +74,7 @@
   // ---- Settings -----------------------------------------------------------------
 
   function loadSettings() {
-    var s = { offsetMs: 0, musicVolume: 0.8, sfxVolume: 0.9, muted: false, hints: true, party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
+    var s = { offsetMs: 0, musicVolume: 0.8, sfxVolume: 0.9, muted: false, hints: !touchOnly(), party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
@@ -83,6 +84,11 @@
       if (!C.validFoes(s.foes)) s.foes = DEFAULT_FOES.slice();
     } catch (e) { /* storage blocked: use defaults */ }
     return s;
+  }
+
+  // A phone or tablet: the controls panel (mostly keys) starts closed there.
+  function touchOnly() {
+    return !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
   }
 
   function saveSettings() {
@@ -137,12 +143,17 @@
 
   // ---- Screens --------------------------------------------------------------------
 
-  function showScreen(html) {
+  // On small windows a screen covers everything (see style.css), except
+  // when the pads are needed with it (`padsLive`: calibration).
+  function showScreen(html, padsLive) {
     screenEl.innerHTML = html;
     screenEl.classList.remove('hidden');
+    appEl.classList.add('screen-open');
+    appEl.classList.toggle('pads-live', !!padsLive);
   }
 
   function hideScreen() {
+    appEl.classList.remove('screen-open');
     screenEl.classList.add('hidden');
     screenEl.innerHTML = '';
   }
@@ -209,7 +220,7 @@
       '<p class="cycle">' + cycleHtml() + '</p>' +
       '<div class="roster">' + cards + '</div>' +
       '<div class="detail">' + heroDetail(selectFocus()) + '</div>' +
-      '<div class="buttons">' + next + '<button data-action="title">Back</button></div>'
+      '<div class="buttons dock">' + next + '<button data-action="title">Back</button></div>'
     );
   }
 
@@ -261,7 +272,7 @@
 
   function foeText(type) {
     var d = C.ENEMIES[type];
-    return d.attack.tag.replace(/^[A-Z-]+: /, '');
+    return d.attack.tag.replace(/^[A-Z -]+: /, '');
   }
 
   // The longer story of a foe, shown when you hover its card.
@@ -304,7 +315,7 @@
       '<p class="lineup">' + band + ' vs</p>' +
       '<div class="slots">' + slots.join('') + '</div>' +
       '<div class="roster foes">' + cards + '</div>' +
-      '<div class="buttons"><button class="primary" data-action="fight"' + (C.validFoes(game.foes) ? '' : ' disabled') + '>Fight!</button>' +
+      '<div class="buttons dock"><button class="primary" data-action="fight"' + (C.validFoes(game.foes) ? '' : ' disabled') + '>Fight!</button>' +
       '<button data-action="randomfoes">Random</button>' +
       '<button data-action="custom">Back</button></div>'
     );
@@ -504,7 +515,8 @@
       '<h2>Calibrate timing</h2>' +
       '<p>Listen to 4 high clicks, then tap <b>F</b>, <b>J</b> or a pad exactly on each of the next 8 clicks. Go by ear.</p>' +
       '<p class="big" id="calib-count">Get ready...</p>' +
-      '<div class="buttons"><button data-action="title">Cancel</button></div>'
+      '<div class="buttons"><button data-action="title">Cancel</button></div>',
+      true
     );
   }
 
@@ -590,11 +602,8 @@
     return skillTargetText(skill);
   }
 
-  function costHtml(skill) {
-    var parts = [];
-    if (skill.cost) parts.push(skill.cost + ' Spark' + (skill.cost > 1 ? 's' : ''));
-    if (skill.gain) parts.push('earns up to ' + skill.gain);
-    return parts.length ? ' (' + parts.join(', ') + ')' : '';
+  function costText(skill) {
+    return skill.cost ? skill.cost + ' Spark' + (skill.cost > 1 ? 's' : '') : 'free';
   }
 
   function cycleHtml() {
@@ -616,7 +625,7 @@
       var cls = h.id === game.heroId ? 'active' : (h.acted || h.hp <= 0 ? 'done' : '');
       var note = h.hp <= 0 ? 'down' : h.acted ? 'done' : h.hp + '/' + h.maxHp;
       return '<button class="' + cls + '" data-action="hero" data-id="' + h.id + '"' +
-        (h.acted || h.hp <= 0 ? ' disabled' : '') + '>' + (i + 1) + ' ' + h.name + '<small>' + note + '</small></button>';
+        (h.acted || h.hp <= 0 ? ' disabled' : '') + '><span>' + (i + 1) + ' ' + h.name + '</span><small>' + note + '</small></button>';
     }).join('');
     var pick = game.allyPick;
     var skills = C.SKILL_KEYS.map(function (key) {
@@ -624,7 +633,8 @@
       var usable = C.canUse(s, game.heroId, key);
       var cls = pick && pick.key === key ? ' class="picking"' : '';
       return '<button' + cls + ' data-action="skill" data-skill="' + key + '"' + (usable ? '' : ' disabled') + '>' +
-        SKILL_LETTER[key] + ' &middot; ' + sk.name + '<small>' + SKILL_LABEL[key] + costHtml(sk) + '<br>' + skillText(sk) + '</small></button>';
+        '<span class="name">' + SKILL_LETTER[key] + ' &middot; ' + sk.name + '</span><span class="cost">' + costText(sk) + '</span>' +
+        '<small>' + SKILL_LABEL[key] + (sk.gain ? ', earns up to ' + sk.gain : '') + ': ' + skillText(sk) + '</small></button>';
     }).join('');
     var side;
     if (pick) {
@@ -643,9 +653,13 @@
       '<div class="skills">' + skills + '</div>' +
       '<div class="side">' + side + '</div>';
     menuEl.classList.remove('hidden');
+    appEl.classList.add('choosing');
   }
 
-  function hideMenu() { menuEl.classList.add('hidden'); }
+  function hideMenu() {
+    menuEl.classList.add('hidden');
+    appEl.classList.remove('choosing');
+  }
 
   function selectHero(id) {
     var h = C.findHero(game.state, id);
@@ -1104,7 +1118,7 @@
       g.textAlign = 'right';
       g.font = 'bold 20px Trebuchet MS, sans-serif';
       g.fillStyle = '#ffe066';
-      g.fillText('Combo x' + s.combo, W - 60, 34);
+      g.fillText('Combo x' + s.combo, W - 100, 34); // left of the round buttons
     }
 
     // The foes' own Sparks, when any foe has moves that spend them.

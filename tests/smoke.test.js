@@ -246,6 +246,30 @@ test('the canvas gets more pixels on a high-density screen, up to 2x', function 
   assert.equal(h.els.stage.width, 1920);
 });
 
+test('small windows: the menu swaps with the pads, screens cover the page, calibration keeps the pads', function () {
+  var h = boot();
+  var app = h.els.app.classList;
+  assert.equal(app.contains('screen-open'), true);
+  h.api.actions.start();
+  assert.equal(app.contains('screen-open'), false);
+  assert.equal(app.contains('choosing'), true);
+  h.key('q');
+  assert.equal(app.contains('choosing'), false);
+  h.api.actions.title();
+  h.api.actions.calibrate();
+  assert.equal(app.contains('pads-live'), true);
+  h.api.actions.title();
+  assert.equal(app.contains('pads-live'), false);
+});
+
+test('opponent cards name each attack once', function () {
+  var h = boot();
+  h.api.actions.custom();
+  h.api.actions.foes();
+  assert.ok(h.els.screen.innerHTML.indexOf('Long Bow, two holds') >= 0);
+  assert.equal(h.els.screen.innerHTML.indexOf('LONG BOW'), -1);
+});
+
 test('a paused phrase counts down before it goes on; Esc in the count pauses again', function () {
   var h = boot();
   h.api.actions.start();

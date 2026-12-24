@@ -46,13 +46,15 @@ button.primary:hover { background: #f39652; }
   border-radius: 12px;
   font-size: clamp(11px, 1.6vw, 15px);
 }
-#menu .heroes, #menu .skills { display: flex; gap: 8px; flex-wrap: wrap; }
-#menu .heroes button { min-width: 7.5em; text-align: left; }
+#menu .heroes { display: flex; flex-direction: column; gap: 5px; }
+#menu .heroes button { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-width: 11em; padding: 4px 10px; }
 #menu .heroes button.active { border-color: #ffe066; box-shadow: 0 0 0 2px #ffe06655; }
 #menu .heroes button.done { opacity: 0.45; }
-#menu .heroes small, #menu .skills small { display: block; opacity: 0.75; font-size: 0.8em; }
+#menu .heroes small, #menu .skills small { opacity: 0.75; font-size: 0.8em; }
 #menu .skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-#menu .skills button { text-align: left; padding: 4px 8px; }
+#menu .skills button { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline; text-align: left; padding: 5px 9px; }
+#menu .skills small { grid-column: 1 / -1; }
+#menu .skills .cost { font-size: 0.8em; color: #ffd84a; white-space: nowrap; }
 #menu .skills button.picking { border-color: #7ee081; box-shadow: 0 0 0 2px #7ee08155; }
 #menu em.strong { color: #ffb347; font-style: normal; font-weight: bold; }
 #menu em.weak { color: #b0a8c4; font-style: normal; }
@@ -67,8 +69,8 @@ button.primary:hover { background: #f39652; }
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 12px;
-  padding: 20px;
+  gap: 9px;
+  padding: 16px 20px 20px;
   text-align: center;
   background: rgba(16, 12, 26, 0.86);
   border-radius: 12px;
@@ -84,6 +86,9 @@ button.primary:hover { background: #f39652; }
 #screen .settings { display: grid; grid-template-columns: auto 14em auto; gap: 6px 10px; align-items: center; font-size: 0.9em; opacity: 0.9; }
 #screen .settings label { text-align: right; }
 #screen .settings input[type=checkbox] { justify-self: start; }
+/* The way on is always in reach, however long the page above it is. */
+#screen .dock { position: sticky; bottom: -20px; width: 100%; padding: 10px 0 12px; margin-bottom: -20px; background: linear-gradient(transparent, #120e1b 30%); }
+#screen .cycle { max-width: none; }
 #screen .stats { display: grid; grid-template-columns: repeat(5, auto); gap: 4px 18px; }
 #screen .stats b { display: block; font-size: 1.4em; }
 #screen .big { font-size: 1.4em; color: #ffe066; }
@@ -126,17 +131,17 @@ button.primary:hover { background: #f39652; }
   position: relative; text-align: left; padding: 6px 9px; font-size: clamp(10px, 1.25vw, 12px); line-height: 1.25;
   border-left: 6px solid var(--c); display: flex; flex-direction: column; gap: 2px;
 }
-.hero-card b { font-size: 1.25em; color: var(--c); }
+.hero-card b { font-size: 1.25em; color: var(--c); color: color-mix(in srgb, var(--c) 65%, white); }
 .hero-card i { opacity: 0.7; }
 .hero-card .tag { opacity: 0.85; }
 .hero-card.focus { border-color: #ffffff88; }
-#screen .detail { width: 100%; max-width: 960px; min-height: 7.5em; text-align: left; font-size: clamp(11px, 1.3vw, 13px); margin: 6px 0; }
+#screen .detail { width: 100%; max-width: 960px; min-height: 7em; text-align: left; font-size: clamp(11px, 1.3vw, 13px); }
 #screen .detail p { margin: 0 0 2px; }
 #screen .detail ul { margin: 0; padding-left: 1.2em; }
 #screen .detail small { opacity: 0.7; }
 .hero-card .sk { opacity: 0.85; font-size: 0.92em; }
 .hero-card .elem { align-self: flex-start; padding: 0 8px; border-radius: 9px; background: var(--e); color: #1b1426; font-weight: bold; font-size: 0.9em; }
-.cycle { font-size: 0.9em; opacity: 0.9; margin: 0 0 6px; }
+.cycle { font-size: 0.9em; opacity: 0.9; }
 .hero-card .num { position: absolute; top: 6px; right: 10px; opacity: 0.5; }
 .hero-card.on { background: #4a3c6c; border-color: #ffe066; border-left-color: var(--c); box-shadow: 0 0 0 2px #ffe06688; }
 
@@ -157,3 +162,51 @@ button.primary:hover { background: #f39652; }
 .el-boom { color: #ff7a45; font-weight: bold; }
 .el-twang { color: #c58cff; font-weight: bold; }
 .el-breeze { color: #5fd4c0; font-weight: bold; }
+
+/* ---- Small windows and phones ----------------------------------------------
+   While you pick a move the pads do nothing, so the menu takes their place.
+   Screens (title, band select, results) use the whole window. */
+
+/* Upright: stage on top, menu or big pads below it. */
+@media (max-width: 700px) {
+  #stage-wrap { aspect-ratio: auto; }
+  #stage { height: auto; aspect-ratio: 960 / 600; }
+  #app.choosing #pads { display: none; }
+  .pad { height: clamp(110px, 30vh, 260px); }
+  #menu { position: static; margin-top: 8px; grid-template-columns: 1fr; font-size: 15px; }
+  #menu .heroes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #menu .heroes button { display: block; min-width: 0; padding: 8px 6px; text-align: center; }
+  #menu .heroes small { display: block; }
+  #menu .skills button { padding: 9px; }
+  #menu .skills .cost { grid-column: 1 / -1; grid-row: 2; }
+  #menu .side { text-align: center; }
+  /* Below the Foe Sparks, over the lanterns. */
+  #hints-btn, #mute-btn { top: calc(100vw * 0.075); width: 30px; height: 30px; }
+  #mute-btn { right: 46px; }
+  #app.screen-open:not(.pads-live) #hints-btn, #app.screen-open:not(.pads-live) #mute-btn { position: fixed; top: 10px; }
+}
+
+/* On its side: a pad under each thumb, the stage between them. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #app {
+    max-width: none; padding: 6px;
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px;
+  }
+  #stage-wrap { grid-area: 1 / 2; width: min((100vh - 12px) * 1.6, 100vw - 190px); align-self: center; }
+  #pads { display: contents; }
+  .pad { height: auto; }
+  .pad[data-lane="L"] { grid-area: 1 / 1; }
+  .pad[data-lane="R"] { grid-area: 1 / 3; }
+  #hints { grid-area: 2 / 1 / 3 / 4; margin: 0; }
+  #hints-btn, #mute-btn { top: 13%; }
+  #app.screen-open:not(.pads-live) #hints-btn, #app.screen-open:not(.pads-live) #mute-btn { position: fixed; top: 8px; }
+  #app.choosing .pad { visibility: hidden; }
+  #menu { position: fixed; left: 6px; right: 6px; top: auto; bottom: 6px; padding: 7px 10px; font-size: 13px; z-index: 2; }
+  #menu .heroes button, #menu .skills button { padding: 4px 9px; }
+}
+
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  #app.screen-open:not(.pads-live) #screen { position: fixed; z-index: 2; border-radius: 0; padding: 48px 14px 20px; background: #15111ff2; }
+  #screen .settings { grid-template-columns: auto minmax(0, 12em) auto; }
+  #app.pads-live #hints-btn, #app.pads-live #mute-btn { display: none; }
+}
