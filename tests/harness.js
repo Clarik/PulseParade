@@ -131,6 +131,9 @@ function boot(saved) {
       for (var i = 0; i < steps; i++) h.advanceTo(ctx.currentTime - LAG + 0.05);
     },
     press: function (lane) { api.onPress(lane, perf.now); },
+    // Key events with the event fields given (key, code).
+    down: function (e) { sandbox.on_keydown(Object.assign({ timeStamp: perf.now, repeat: false, preventDefault: function () {} }, e)); },
+    up: function (e) { sandbox.on_keyup(Object.assign({ timeStamp: perf.now }, e)); },
     key: function (k) { sandbox.on_keydown({ key: k, timeStamp: perf.now, repeat: false, preventDefault: function () {} }); },
     // Play the current phrase, hitting each note `err` seconds late (null = never press).
     // Holds are held to their end; decoys are left alone.

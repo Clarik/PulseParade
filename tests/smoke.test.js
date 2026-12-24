@@ -1104,3 +1104,39 @@ test('a foe felled by a mirror shield sends no more notes; the other one does', 
   assert.ok(other[0].sound.to);
   assert.equal(s.stats.miss, 1);
 });
+
+test('a long note goes on while any key of its lane is down', function () {
+  var h = boot();
+  h.game.pick = ['brio', 'reed', 'chime'];
+  h.api.actions.start();
+  h.key('q');
+  var n = h.game.phrase.notes[0];
+  assert.ok(n.hold);
+  h.advanceTo(n.time);
+  h.down({ key: 'f' });
+  h.advanceTo(n.time + 0.1);
+  h.down({ key: 'd' });
+  h.up({ key: 'd' });
+  assert.equal(n.holding, true);
+  h.up({ key: 'f' });
+  assert.equal(n.grade, 'miss'); // now it was let go
+});
+
+test('keys work by their place on keyboards that send other characters', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.down({ key: '\u00e9', code: 'Digit2' }); // French: 2 needs Shift
+  assert.equal(h.game.heroId, 'reed');
+  h.down({ key: '\u0439', code: 'KeyQ' }); // Russian
+  assert.equal(h.game.mode, 'phrase');
+  var n = h.game.phrase.notes[0]; // Reed starts on J
+  h.advanceTo(n.time);
+  h.down({ key: 'Process', code: 'KeyJ' }); // an input method is on
+  assert.equal(n.grade, 'perfect');
+  h.up({ key: 'Process', code: 'KeyJ' });
+  assert.equal(h.game.padHeld.R, false);
+  h.down({ key: undefined }); // some browsers send these for autofill
+  // Letters that are only elsewhere on the keyboard keep their name.
+  h.down({ key: 'm', code: 'Semicolon' });
+  assert.equal(h.api.settings.muted, true);
+});

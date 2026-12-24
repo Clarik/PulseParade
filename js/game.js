@@ -69,6 +69,7 @@
     anims: {},           // per combatant: { bump, flash, ko } (performance.now() ms)
     padLit: { L: 0, R: 0 },
     padHeld: { L: false, R: false },
+    heldBy: { L: {}, R: {} }, // the keys and fingers down on each lane
     calib: null,
     phaseShift: null,    // a boss that just entered phase 2 (banner and tempo wait for the phrase to end)
     pick: [],            // heroes ticked on the select screen
@@ -952,7 +953,10 @@
     if (dropped) p.end = Math.min(p.end, Math.max(chartTime(), R.lastTime(p.notes.filter(function (n) { return !n.dropped; }))));
   }
 
-  function onPress(lane, perfMs) {
+  // `by` is the key or finger. A lane is let go when the last of them lifts,
+  // so F can hold a long note while D or a second finger taps.
+  function onPress(lane, perfMs, by) {
+    game.heldBy[lane][by || 'pad'] = true;
     game.padLit[lane] = performance.now();
     game.padHeld[lane] = true;
     if (game.paused) return;
@@ -976,7 +980,9 @@
     return note.dt > 0 ? 'late' : 'early';
   }
 
-  function onRelease(lane, perfMs) {
+  function onRelease(lane, perfMs, by) {
+    delete game.heldBy[lane][by || 'pad'];
+    if (Object.keys(game.heldBy[lane]).length) return;
     game.padHeld[lane] = false;
     if (game.paused || game.mode !== 'phrase' || !music.ctx) return;
     letGo(lane, music.perfToContext(perfMs));
@@ -1968,10 +1974,12 @@
     el.addEventListener('pointerdown', function (e) {
       e.preventDefault();
       if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
-      onPress(el.getAttribute('data-lane'), e.timeStamp);
+      onPress(el.getAttribute('data-lane'), e.timeStamp, 'finger' + e.pointerId);
     });
+    // A long press is a long note, not a menu.
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     ['pointerup', 'pointercancel'].forEach(function (type) {
-      el.addEventListener(type, function (e) { onRelease(el.getAttribute('data-lane'), e.timeStamp); });
+      el.addEventListener(type, function (e) { onRelease(el.getAttribute('data-lane'), e.timeStamp, 'finger' + e.pointerId); });
     });
   });
 
@@ -1996,10 +2004,21 @@
     });
   });
 
+  // The key pressed, as the game names it. On keyboards that send something
+  // else there (Cyrillic or Greek letters, a digit row that needs Shift, an
+  // input method switched on) it goes by the key's place instead.
+  function keyName(e) {
+    var k = (e.key || '').toLowerCase();
+    if (/^[a-z0-9=-]$/.test(k)) return k;
+    var place = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code || '');
+    if (place) return (place[1] || place[2]).toLowerCase();
+    return e.code === 'Minus' ? '-' : e.code === 'Equal' ? '=' : k;
+  }
+
   window.addEventListener('keydown', function (e) {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    var k = e.key.toLowerCase();
-    if (KEY_LANES[k]) { e.preventDefault(); onPress(KEY_LANES[k], e.timeStamp); return; }
+    var k = keyName(e);
+    if (KEY_LANES[k]) { e.preventDefault(); onPress(KEY_LANES[k], e.timeStamp, 'key' + k); return; }
     if (k === 'h') { setHints(hintsEl.classList.contains('hidden')); return; }
     if (k === 'm') { setMuted(!settings.muted); return; }
     if (k === 'escape' && game.allyPick && game.mode === 'choose' && !game.paused) { cancelAlly(); return; }
@@ -2047,15 +2066,18 @@
   });
 
   window.addEventListener('keyup', function (e) {
-    var lane = KEY_LANES[e.key.toLowerCase()];
-    if (lane) onRelease(lane, e.timeStamp);
+    var k = keyName(e);
+    if (KEY_LANES[k]) onRelease(KEY_LANES[k], e.timeStamp, 'key' + k);
   });
 
   // Another window took over: the keys go there now, so don't let notes run
   // past, and forget keys that were down (their keyup never arrives).
   window.addEventListener('blur', function () {
     if (game.mode === 'phrase') pause();
-    ['L', 'R'].forEach(function (lane) { if (game.padHeld[lane]) onRelease(lane, performance.now()); });
+    ['L', 'R'].forEach(function (lane) {
+      game.heldBy[lane] = {};
+      if (game.padHeld[lane]) onRelease(lane, performance.now());
+    });
   });
 
   document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
