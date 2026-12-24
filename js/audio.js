@@ -12,6 +12,9 @@
 
   var LOOKAHEAD = 0.15;   // seconds of audio scheduled in advance
   var TICK_MS = 25;       // how often the scheduler wakes up
+  // A sound is heard this much after its start time: the compressor looks
+  // 6 ms ahead and a drum takes 4 ms to rise (measured on rendered audio).
+  var SOUND_DELAY = 0.01;
   var LEAD_GAIN = 1.6;     // the tune sits above the drums of the song
   var HOLD_TAIL = 0.05;   // seconds a held note takes to stop
 
@@ -145,14 +148,14 @@
   Music.prototype.perfToContext = function (perfMs) {
     var ctx = this.ctx;
     if (!ctx) return 0;
-    var latency = ctx.outputLatency || ctx.baseLatency || 0;
+    var latency = (ctx.outputLatency || ctx.baseLatency || 0) + SOUND_DELAY;
     // While paused the clock stands still.
     if (ctx.state !== 'running') return ctx.currentTime - latency;
     var fallback = ctx.currentTime - latency - (performance.now() - perfMs) / 1000;
     if (ctx.getOutputTimestamp) {
       var ts = ctx.getOutputTimestamp();
       if (ts && ts.performanceTime > 0) {
-        var t = ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+        var t = ts.contextTime + (perfMs - ts.performanceTime) / 1000 - SOUND_DELAY;
         // A stale timestamp (for example just after unpausing) can be far off;
         // only trust it when it is close to the simple estimate.
         if (Math.abs(t - fallback) < 0.25) return t;
@@ -447,6 +450,7 @@
   Music.prototype.suspend = function () { if (this.ctx) return this.ctx.suspend(); };
   Music.prototype.resume = function () { if (this.ctx) return this.ctx.resume(); };
 
+  Music.SOUND_DELAY = SOUND_DELAY;
   root.Music = Music;
   root.SONG_COUNT = SONGS.length;
 })(this);

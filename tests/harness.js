@@ -4,7 +4,8 @@ var fs = require('node:fs');
 var path = require('node:path');
 var vm = require('node:vm');
 
-var LATENCY = 0.02;
+var LATENCY = 0.02;          // the fake device's output delay
+var LAG = LATENCY + 0.01;    // and the 10 ms a sound takes to be heard (audio.js)
 
 function fakeElement(id) {
   var classes = new Set(id === 'hints' || id === 'menu' || id === 'screen' ? ['hidden'] : []);
@@ -115,7 +116,7 @@ function boot(saved) {
     // Advance both clocks so the audible time is `t`, then run one frame.
     advanceTo: function (t) {
       var ctx = ctxRef.ctx;
-      var target = t + LATENCY;
+      var target = t + LAG;
       if (target > ctx.currentTime) {
         perf.now += (target - ctx.currentTime) * 1000;
         ctx.currentTime = target;
@@ -127,7 +128,7 @@ function boot(saved) {
     wait: function (sec) {
       var ctx = ctxRef.ctx;
       var steps = Math.ceil(sec / 0.05);
-      for (var i = 0; i < steps; i++) h.advanceTo(ctx.currentTime - LATENCY + 0.05);
+      for (var i = 0; i < steps; i++) h.advanceTo(ctx.currentTime - LAG + 0.05);
     },
     press: function (lane) { api.onPress(lane, perf.now); },
     key: function (k) { sandbox.on_keydown({ key: k, timeStamp: perf.now, repeat: false, preventDefault: function () {} }); },

@@ -91,9 +91,10 @@ test('perfToContext uses getOutputTimestamp when it is available', function () {
   m.init();
   m.ctx.currentTime = 3.12;
   m.ctx.getOutputTimestamp = function () { return { contextTime: 3.0, performanceTime: 9900 }; };
-  // 100 ms after the timestamp -> 3.1 s on the context clock
-  assert.ok(Math.abs(m.perfToContext(10000) - 3.1) < 1e-9);
-  assert.ok(Math.abs(m.audibleTime() - 3.1) < 1e-9);
+  // 100 ms after the timestamp -> 3.1 s on the context clock, less the
+  // 10 ms a sound takes to rise
+  assert.ok(Math.abs(m.perfToContext(10000) - 3.09) < 1e-9);
+  assert.ok(Math.abs(m.audibleTime() - 3.09) < 1e-9);
 });
 
 test('perfToContext falls back to currentTime minus output latency', function () {
@@ -103,7 +104,7 @@ test('perfToContext falls back to currentTime minus output latency', function ()
   m.init();
   m.ctx.currentTime = 2.0;
   // event happened 50 ms ago
-  assert.ok(Math.abs(m.perfToContext(4950) - (2.0 - 0.02 - 0.05)) < 1e-9);
+  assert.ok(Math.abs(m.perfToContext(4950) - (2.0 - 0.02 - 0.01 - 0.05)) < 1e-9);
 });
 
 test('the clock stands still while suspended', function () {
@@ -117,7 +118,7 @@ test('the clock stands still while suspended', function () {
   var a = m.audibleTime();
   perf.value = 20000;
   assert.equal(m.audibleTime(), a);
-  assert.ok(Math.abs(a - 3.98) < 1e-9);
+  assert.ok(Math.abs(a - 3.97) < 1e-9);
 });
 
 test('a stale output timestamp is ignored', function () {
@@ -128,7 +129,7 @@ test('a stale output timestamp is ignored', function () {
   m.ctx.currentTime = 4.0;
   // Timestamp from before a long pause: would put the clock ~56 s ahead.
   m.ctx.getOutputTimestamp = function () { return { contextTime: 3.9, performanceTime: 4000 }; };
-  assert.ok(Math.abs(m.audibleTime() - (4.0 - 0.02)) < 1e-9);
+  assert.ok(Math.abs(m.audibleTime() - (4.0 - 0.02 - 0.01)) < 1e-9);
 });
 
 test('steps whose time has passed are dropped, not played late', function () {

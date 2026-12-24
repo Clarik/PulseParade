@@ -1006,3 +1006,12 @@ test('a broken save and a custom battle leave the title as it was', function () 
   playUntil(h, 'victory');
   assert.equal(h.store[RUN], 'mine');
 });
+
+test('an offset calibrated before the clock allowed for the sound rising keeps its meaning', function () {
+  var KEY = 'pulseParade.settings.v1';
+  assert.equal(boot({ 'pulseParade.settings.v1': '{"offsetMs":60}' }).api.settings.offsetMs, 50);
+  assert.equal(boot({ 'pulseParade.settings.v1': '{"offsetMs":0}' }).api.settings.offsetMs, 0); // never calibrated
+  var h = boot({ 'pulseParade.settings.v1': '{"offsetMs":60}' });
+  h.key('m'); // saves
+  assert.equal(boot({ 'pulseParade.settings.v1': h.store[KEY] }).api.settings.offsetMs, 50); // only once
+});

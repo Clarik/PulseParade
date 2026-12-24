@@ -28,6 +28,7 @@
   var SKILL_LABEL = { basic: 'Basic', skill1: 'Skill 1', skill2: 'Skill 2', ult: 'Ultimate' };
   var SPARK_COLOR = '#ffd84a';
   var SETTINGS_KEY = 'pulseParade.settings.v1';
+  var SETTINGS_VERSION = 2;     // 2: the clock allows for the time a sound takes to rise
   var RUN_KEY = 'pulseParade.run.v1';
   var DEFAULT_FOES = ['moth', 'slug'];
   var GROUND_Y = 290;
@@ -78,10 +79,15 @@
   // ---- Settings -----------------------------------------------------------------
 
   function loadSettings() {
-    var s = { offsetMs: 0, musicVolume: 0.8, sfxVolume: 0.9, muted: false, hints: !touchOnly(), party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
+    var s = { version: SETTINGS_VERSION, offsetMs: 0, musicVolume: 0.8, sfxVolume: 0.9, muted: false, hints: !touchOnly(), party: C.DEFAULT_PARTY.slice(), foes: DEFAULT_FOES.slice() };
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
       if (saved) for (var k in s) if (k in saved) s[k] = saved[k];
+      // A calibrated offset from before version 2 has those 10 ms in it.
+      if (saved && saved.version !== SETTINGS_VERSION) {
+        if (s.offsetMs) s.offsetMs -= window.Music.SOUND_DELAY * 1000;
+        s.version = SETTINGS_VERSION;
+      }
       // Older saves had one volume for everything.
       if (saved && 'volume' in saved && !('musicVolume' in saved)) s.musicVolume = s.sfxVolume = saved.volume;
       if (!C.validParty(s.party)) s.party = C.DEFAULT_PARTY.slice();
