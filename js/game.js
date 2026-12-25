@@ -1199,8 +1199,8 @@
 
     if (game.state) {
       drawTopBar();
-      game.state.heroes.forEach(function (h) { drawHero(h, nowMs, pulse); });
-      game.state.enemies.forEach(function (e) { drawEnemy(e, nowMs, t); });
+      game.state.heroes.forEach(function (h) { drawHero(h, nowMs, pulse, ct); });
+      game.state.enemies.forEach(function (e) { drawEnemy(e, nowMs, t, ct); });
     }
     drawHighway(ct, pulse);
     drawFloaters(nowMs);
@@ -1362,12 +1362,87 @@
     return since < 220 ? Math.sin((since / 220) * Math.PI) * 22 : 0;
   }
 
-  function drawHero(h, nowMs, pulse) {
+  // ---- The closing outline ----------------------------------------------------
+  // Whoever performs has an outline of their own shape closing in on them for
+  // each coming note. It meets them exactly on the beat: that is when to press.
+
+  var CUE_BEATS = 1.5;  // how long before its note an outline appears
+  var CUE_GROW = 0.9;   // how much bigger than the figure it starts
+  var CUE_BOX = 240;    // room for the largest figure with its outline
+  var CUE_FOOT = 140;   // the figure's origin inside that box, from the top
+  var outlines = {};    // drawn once per character, side and lane
+
+  // The outlines around a hero (by id) or a foe (by uid) at chart time t:
+  // { lane, scale (1 = right on the figure), alpha }. A fake has none.
+  function cuesFor(who, t) {
+    if (!game.phrase) return [];
+    var lead = CUE_BEATS * music.secondsPerBeat();
+    return game.phrase.notes.filter(function (n) {
+      if (n.decoy || (n.kind === 'block' ? n.attacker : n.actor) !== who) return false;
+      return n.holding || (!n.judged && n.time - t < lead);
+    }).map(function (n) {
+      var far = n.holding ? 0 : Math.max(0, (n.time - t) / lead);
+      return { lane: n.lane, scale: 1 + CUE_GROW * far, alpha: Math.min(1, 1.4 * (1 - far)) };
+    });
+  }
+
+  // A character's outline in the lane's color, as a picture (null without a
+  // page to draw it on, as in the tests).
+  function outlineOf(id, dir, lane) {
+    var key = id + dir + lane;
+    if (key in outlines || !document.createElement) return outlines[key] || null;
+    var shape = document.createElement('canvas'), ring = document.createElement('canvas');
+    shape.width = shape.height = ring.width = ring.height = CUE_BOX * 2;
+    var page = g;
+    g = shape.getContext('2d');
+    g.scale(2, 2);
+    g.translate(CUE_BOX / 2, CUE_FOOT);
+    // Several times over, so see-through parts (wings, flames) count too.
+    for (var i = 0; i < 5; i++) drawFigure(id, false, false, 0, dir, 0);
+    g = page;
+    var c = ring.getContext('2d');
+    for (i = 0; i < 16; i++) c.drawImage(shape, Math.cos(i * Math.PI / 8) * 7, Math.sin(i * Math.PI / 8) * 7);
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = LANE_COLOR[lane];
+    c.fillRect(0, 0, ring.width, ring.height);
+    c.globalCompositeOperation = 'destination-out';
+    c.drawImage(shape, 0, 0);
+    outlines[key] = ring;
+    return ring;
+  }
+
+  function drawCues(who, id, dir, x, y, t) {
+    cuesFor(who, t).forEach(function (cue) {
+      var ring = outlineOf(id, dir, cue.lane);
+      if (!ring) return;
+      g.save();
+      g.globalAlpha = cue.alpha;
+      g.translate(x, y - 20); // it closes in on the middle of the figure
+      g.scale(cue.scale, cue.scale);
+      g.drawImage(ring, -CUE_BOX / 2, 20 - CUE_FOOT, CUE_BOX, CUE_BOX);
+      g.restore();
+    });
+  }
+
+  // The performer steps out of the line for the whole phrase (0 to 1).
+  function stepOut(a, on, nowMs) {
+    var dt = Math.min(0.1, (nowMs - (a.stepAt || nowMs)) / 1000);
+    a.stepAt = nowMs;
+    a.step = (a.step || 0) + ((on ? 1 : 0) - (a.step || 0)) * Math.min(1, dt * 10);
+    return a.step;
+  }
+
+  function performing(who) {
+    return !!game.phrase && game.phrase.notes.some(function (n) { return (n.kind === 'block' ? n.attacker : n.actor) === who; });
+  }
+
+  function drawHero(h, nowMs, pulse, ct) {
     var p = heroPos(h.id);
     var d = C.HEROES[h.id];
     var a = game.anims[h.id];
     var down = h.hp <= 0;
-    var x = p.x + bumpOffset(a, nowMs) + shakeOffset(a, nowMs);
+    var out = stepOut(anim(h.id), performing(h.id), nowMs) * 26;
+    var x = p.x + out + bumpOffset(a, nowMs) + shakeOffset(a, nowMs);
     var y = p.y - (down ? -14 : pulse * 4);
 
     // Selection ring, and a green arrow over the bandmate being picked.
@@ -1382,7 +1457,7 @@
       g.beginPath(); g.moveTo(p.x - 10, ay); g.lineTo(p.x + 10, ay); g.lineTo(p.x, ay + 14); g.closePath(); g.fill();
     }
     g.fillStyle = '#00000044';
-    g.beginPath(); g.ellipse(p.x, p.y + 34, 34, 8, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(p.x + out, p.y + 34, 34, 8, 0, 0, Math.PI * 2); g.fill();
 
     g.save();
     g.translate(x, y);
@@ -1391,6 +1466,7 @@
     var flash = a && nowMs - a.flash < 120;
     drawFigure(h.id, flash, down, nowMs / 1000, 1);
     g.restore();
+    if (!down) drawCues(h.id, h.id, 1, p.x + out, y, ct);
 
     if (!down) {
       drawBoons(h, x, y, p, 1);
@@ -1581,7 +1657,7 @@
     }
   }
 
-  function drawEnemy(e, nowMs, t) {
+  function drawEnemy(e, nowMs, t, ct) {
     var p = enemyPos(e.uid);
     var d = C.ENEMIES[e.type];
     var a = game.anims[e.uid];
@@ -1611,6 +1687,7 @@
     g.translate(x, y);
     drawFigure(e.type, flash, false, t, -1, p.x);
     g.restore();
+    if (e.hp > 0) drawCues(e.uid, e.type, -1, p.x, y, ct);
 
     if (e.hp > 0) {
       drawBoons(e, x, y - 10 * s, p, s);
@@ -2133,5 +2210,5 @@
 
   // Exposed for the smoke test and for poking around in the console.
   window.PulseParade = { game: game, music: music, settings: settings, actions: actions, onPress: onPress, onRelease: onRelease, setMuted: setMuted,
-    chartTime: chartTime, timeX: timeX, HIT_X: HIT_X, focusCard: focusCard };
+    chartTime: chartTime, timeX: timeX, HIT_X: HIT_X, cuesFor: cuesFor, focusCard: focusCard };
 })();

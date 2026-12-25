@@ -57,7 +57,10 @@ under each thumb. While you pick a move, the menu takes their place.
 
 1. **Your turn.** Each hero acts once. Pick a hero, a move and a target.
 2. **Play the phrase.** Notes scroll in from the right. Hit each one as it
-   crosses the ring on the left, in time with the music.
+   crosses the ring on the left, in time with the music. Or watch the one who
+   plays: an outline of their shape closes in on them for each note, orange
+   for F and blue for J. Press when it fits. Foes have one when they attack;
+   a fake has none.
    - Perfect (within 30 ms): 150% damage
    - Great (within 65 ms): 120%
    - Good (within 110 ms): 80%

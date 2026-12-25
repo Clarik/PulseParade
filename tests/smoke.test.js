@@ -181,6 +181,56 @@ test('the song keeps its drums and bass going under a move and under the foes\' 
   assert.ok(seen.attack && seen.enemy);
 });
 
+test('an outline closes in on the performer and fits exactly at each note', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.__frame();
+  h.key('q'); // Kettle's Thump
+  var notes = h.game.phrase.notes, who = notes[0].actor, spb = h.api.music.secondsPerBeat();
+  assert.equal(h.api.cuesFor(who, notes[0].time - 2 * spb).length, 0); // not yet
+  notes.forEach(function (n) {
+    var before = h.api.cuesFor(who, n.time - 0.5 * spb).filter(function (c) { return c.scale > 1; });
+    assert.ok(before.length > 0);
+    var at = h.api.cuesFor(who, n.time).filter(function (c) { return c.lane === n.lane && Math.abs(c.scale - 1) < 1e-9; });
+    assert.ok(at.length >= 1, 'fits at ' + n.time);
+    assert.equal(at[0].alpha, 1);
+  });
+  // The one for the first note only ever shrinks.
+  var last = 9;
+  for (var k = 15; k >= 0; k--) {
+    var c = h.api.cuesFor(who, notes[0].time - k / 10 * spb)[0];
+    if (!c) continue;
+    assert.ok(c.scale < last && c.scale >= 1);
+    last = c.scale;
+  }
+  // Gone once the note is played, and nobody else has one.
+  h.advanceTo(notes[0].time);
+  h.press(notes[0].lane);
+  assert.ok(notes[0].judged);
+  assert.equal(h.api.cuesFor(who, notes[0].time).filter(function (c) { return c.scale === 1; }).length, 0);
+  h.game.state.heroes.concat(h.game.state.enemies).forEach(function (x) {
+    if (x.id !== who) assert.equal(h.api.cuesFor(x.uid || x.id, notes[1].time).length, 0);
+  });
+});
+
+test('an attacking foe has the outline too, but never for a fake', function () {
+  var h = boot();
+  h.api.actions.start();
+  h.sandbox.__frame();
+  h.game.state.enemies = [{ uid: 'lull0', type: 'lull', name: 'Lady Lull', hp: 500, maxHp: 500, element: 'boom' }];
+  h.key('x');
+  var fakes = 0;
+  h.game.phrase.notes.forEach(function (n) {
+    var fits = h.api.cuesFor('lull0', n.time).some(function (c) { return c.lane === n.lane && Math.abs(c.scale - 1) < 1e-9; });
+    if (n.decoy) fakes++;
+    // Notes already past stay fitted until they are judged, so look at this lane from this note on.
+    if (!n.decoy) assert.ok(fits, 'note at ' + n.time);
+  });
+  assert.equal(fakes, 2);
+  var real = h.game.phrase.notes.filter(function (n) { return !n.decoy; });
+  assert.equal(h.api.cuesFor('lull0', real[real.length - 1].time).length, real.length);
+});
+
 test('fakes are beats the song leaves out', function () {
   var h = boot();
   h.api.actions.start();
