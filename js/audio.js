@@ -15,73 +15,107 @@
   // A sound is heard this much after its start time: the compressor looks
   // 6 ms ahead and a drum takes 4 ms to rise (measured on rendered audio).
   var SOUND_DELAY = 0.01;
-  var LEAD_GAIN = 1.6;     // the tune sits above the drums of the song
-  var HOLD_TAIL = 0.05;   // seconds a held note takes to stop
+  var TAIL = 0.05;        // seconds a sustained note takes to stop
+  var ROOM = 0.16;        // how much of the tune and chords goes to the reverb
 
-  // Chord progressions as semitone offsets from the key root (MIDI note).
+  // The songs, one per wave. Each is a full arrangement that plays from the
+  // start of the fight to the end of it, through every skill and every foe
+  // turn. They share one basic beat (kick on 1 and 3, snare on 2 and 4, hats
+  // on the eighths), so every move's notes fall on it in every song.
+  //   root    key note (MIDI); everything else is in semitones above it
+  //   scale   the notes of the key
+  //   chords  one per bar, in turn
+  //   kick    the steps of a 16-step bar with a kick
+  //   bass    0 = the chord's root, 5 = its fifth, 8 = its octave
+  //   comp    short chords
+  //   hook    the melody: eighths, one line per chord ("-" = keep ringing).
+  //           On the beats it always sits on a note of the chord.
+  var MAJOR = [0, 2, 4, 5, 7, 9, 11], MINOR = [0, 2, 3, 5, 7, 8, 10];
   var SONGS = [
-    { root: 57, chords: [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]] },  // A: I vi IV V
-    { root: 55, chords: [[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]] },   // G: I IV vi V
-    { root: 53, chords: [[-3, 0, 4], [-7, -3, 0], [0, 4, 7], [-5, -1, 2]] },  // F: vi IV I V
-    { root: 52, chords: [[0, 3, 7], [-4, 0, 3], [-9, -5, -2], [-2, 2, 5]] },  // E minor
-    { root: 50, chords: [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -1, 2]] }   // D minor (boss)
+    { // A major: a parade march
+      root: 57, scale: MAJOR, chords: [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]],
+      kick: 'x.......x.x.....', bass: '0...5...0...5...', comp: '..x...x...x...x.',
+      hook: ['4 - 4 7 - 9 7 -', '9 - 9 7 - 4 0 -', '5 - 5 9 - 12 9 -', '7 - 7 11 - 14 11 -']
+    },
+    { // G major: easy and bouncing
+      root: 55, scale: MAJOR, chords: [[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]],
+      kick: 'x.....x.x.......', bass: '0.....0.5...0...', comp: 'x.....x.....x...',
+      hook: ['7 - 4 - 0 4 7 -', '9 - 5 - 9 12 9 -', '9 - 12 - 9 7 4 -', '7 - 11 - 14 11 7 -']
+    },
+    { // F major: a dance beat, a kick on every beat and an octave bass
+      root: 53, scale: MAJOR, chords: [[-3, 0, 4], [-7, -3, 0], [0, 4, 7], [-5, -1, 2]],
+      kick: 'x...x...x...x...', bass: '0.8.0.8.0.8.0.8.', comp: '..x...x...x...x.',
+      hook: ['12 - - 11 12 - 9 -', '9 - - 7 9 - 5 -', '7 - - 5 7 - 12 -', '11 - - 9 11 - 14 -']
+    },
+    { // E minor: night street
+      root: 52, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [-9, -5, -2], [-2, 2, 5]],
+      kick: 'x.......x.x.....', bass: '0.....0.0...5...', comp: 'x.....x...x.....',
+      hook: ['7 - 7 10 - 7 3 5', '8 - 8 7 - 3 0 -', '7 - 7 10 - 12 10 7', '5 - 5 7 - 5 2 -']
+    },
+    { // G minor: the rivals, a chase down the scale
+      root: 55, scale: MINOR, chords: [[0, 3, 7], [-2, 2, 5], [-4, 0, 3], [-5, -1, 2]],
+      kick: 'x.....x.x.......', bass: '0.0...0.0.0...5.', comp: '....x.......x...',
+      hook: ['12 - 7 - 12 10 7 -', '10 - 5 - 10 8 5 -', '8 - 3 - 8 7 3 -', '7 - 2 - 7 11 14 -']
+    },
+    { // D minor: the boss, a kick on every beat and a running bass
+      root: 50, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -1, 2]],
+      kick: 'x...x...x...x...', bass: '0.0.0.0.0.0.0.8.', comp: 'x.....x.....x...',
+      hook: ['0 0 - 3 - 2 0 -', '8 8 - 7 - 5 3 -', '5 5 - 8 - 7 5 -', '11 11 - 14 - 12 11 -']
+    }
   ];
+  SONGS.forEach(function (song) {
+    song.hook = song.hook.map(function (bar) {
+      return bar.split(' ').map(function (n) { return n === '-' ? null : Number(n); });
+    });
+  });
+  var ARP = [0, 1, 2, 1, 0, 2, 1, 2]; // rests the melody every other time around
 
   function midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
-  // The instrument each character plays its skill charts on. oct moves it
-  // from the song's middle register; filter (Hz) softens bright waves.
+  // Move a note by octaves into the 12 semitones from `low` up.
+  function fold(m, low) { return low + (((m - low) % 12) + 12) % 12; }
+
+  // The instrument each character plays the melody on.
+  //   filter   softens a bright wave (Hz)
+  //   sustain  a blown or bowed note that lasts until the next one, at this
+  //            part of its loudness; without it the note is struck and dies
+  //            away over `decay` seconds
+  //   bell     a short, higher partial at the start of a struck note
+  //   detune   a second, slightly mistuned voice (cents), for warmth
   var VOICES = {
-    kettle: { type: 'triangle', oct: 0, decay: 0.22, vol: 0.2 },
-    reed: { type: 'sine', oct: 12, decay: 0.3, vol: 0.22 },
-    chime: { type: 'sine', oct: 24, decay: 0.6, vol: 0.15 },
-    brio: { type: 'sawtooth', oct: 12, decay: 0.3, vol: 0.1, filter: 1800 },
-    tamba: { type: 'triangle', oct: 12, decay: 0.15, vol: 0.18 },
-    mira: { type: 'square', oct: 0, decay: 0.3, vol: 0.09, filter: 1400 },
-    aria: { type: 'triangle', oct: 12, decay: 0.4, vol: 0.2 },
-    baton: { type: 'triangle', oct: 0, decay: 0.3, vol: 0.2 },
-    moth: { type: 'sine', oct: 12, decay: 0.35, vol: 0.2 },
-    slug: { type: 'square', oct: 0, decay: 0.12, vol: 0.08, filter: 1000 },
-    wisp: { type: 'sine', oct: 24, decay: 0.2, vol: 0.15 },
-    golem: { type: 'sawtooth', oct: -12, decay: 0.35, vol: 0.12, filter: 600 },
-    foe: { type: 'square', oct: -12, decay: 0.25, vol: 0.09, filter: 900 }
+    kettle: { type: 'triangle', vol: 0.45, decay: 0.45, bell: 3 },
+    reed: { type: 'square', vol: 0.13, filter: 1500, sustain: 0.7 },
+    chime: { type: 'sine', vol: 0.26, decay: 0.9, bell: 4 },
+    brio: { type: 'sawtooth', vol: 0.19, filter: 2400, sustain: 0.6, detune: 8 },
+    tamba: { type: 'triangle', vol: 0.44, decay: 0.3, bell: 4 },
+    mira: { type: 'sawtooth', vol: 0.16, filter: 1700, sustain: 0.7, detune: 6 },
+    aria: { type: 'triangle', vol: 0.16, sustain: 0.8, detune: 7 },
+    baton: { type: 'triangle', vol: 0.34, decay: 0.55, bell: 2 },
+    moth: { type: 'sine', vol: 0.14, sustain: 0.7, detune: 6 },
+    slug: { type: 'square', vol: 0.28, filter: 1600, decay: 0.3 },
+    wisp: { type: 'sine', vol: 0.24, decay: 0.5, bell: 3 },
+    golem: { type: 'sawtooth', vol: 0.2, filter: 1000, sustain: 0.7, detune: 8, oct: -12 },
+    foe: { type: 'square', vol: 0.12, filter: 1100, sustain: 0.5, detune: 9 },
+    // The band behind you, playing the melody while you choose.
+    song: { type: 'triangle', vol: 0.12, sustain: 0.5, detune: 5 }
   };
 
-  // Short soundtracks that take over from the battle loop while a phrase
-  // plays, one per skill slot (every character's Skill 1 uses the same
-  // one) and one for the foes' turn. The chart is the song's rhythm: its
-  // notes are the kick, bass, snare and tune (see songNote), so every strong
-  // beat you hear is one you press. A style adds only what doesn't compete
-  // with that: chords (the song's chords by number, one per bar, in turn;
-  // minor: the foes' own two instead) and quiet hats keeping time, given as
-  // the steps of a 16-step bar (a list of lists changes them per bar).
-  var QUARTERS = [0, 4, 8, 12];
-  var EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14];
-  var ALL16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-  var STYLES = {
-    // March: straight and square, the easiest to follow.
-    basic: { chords: [0, 3], hat: QUARTERS },
-    // Shuffle: the hats lean between the beats.
-    skill1: { chords: [1, 2], hat: [2, 6, 10, 14] },
-    // Drive: sixteenth hats under the quick notes.
-    skill2: { chords: [2, 3], hat: ALL16 },
-    // Anthem: a crash, wide chords, and hats that double up.
-    ult: { chords: [0, 3, 2, 3], hat: [EIGHTHS, ALL16], crash: true, wide: true },
-    // Hush: the foes' turn, in a minor key, sparse.
-    foe: { minor: true, hat: [4, 12] }
+  // What a phrase adds on top of the song, by skill slot. It never takes
+  // anything away: drums, bass and chords go on just as before.
+  var LIFTS = {
+    basic: {},
+    skill1: { open: true },                          // open hats between the beats
+    skill2: { fast: true },                          // sixteenth hats
+    ult: { fast: true, open: true, crash: true, wide: true }, // all of it, a crash and higher chords
+    foe: {}
   };
-  var FOE_CHORDS = [[0, 3, 7], [-4, 0, 3]];
-
-  function perBar(x, bar) {
-    if (!x) return [];
-    return Array.isArray(x[0]) ? x[bar % x.length] : x;
-  }
 
   function Music() {
     this.ctx = null;
     this.master = null;
     this.musicBus = null;
     this.sfxBus = null;
+    this.bandBus = null;  // the band's chords and melody, with some reverb
     this.chartBus = null; // the song's part of a phrase, queued ahead; see silence()
     this.countBus = null; // count-in ticks, queued ahead too
     this.noise = null;
@@ -92,7 +126,8 @@
     this.step = 0;
     this.song = SONGS[0];
     this.levels = { music: 0.8, sfx: 0.9, muted: false };
-    this.parts = []; // phrase soundtracks: { step0, steps, style } on the step grid
+    this.room = null; // reverb for the tune and the chords, if the browser has one
+    this.parts = []; // phrases: { step0, steps, slot } on the step grid
   }
 
   // Must be called from a click or key press (browsers block audio before that).
@@ -112,6 +147,8 @@
     this.musicBus.connect(this.master);
     this.sfxBus = ctx.createGain();
     this.sfxBus.connect(this.master);
+    this.makeRoom();
+    this.bandBus = this.wetBus();
     this.silence();
     this.applyLevels();
     // One second of white noise, reused by drums.
@@ -121,7 +158,36 @@
     for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
   };
 
-  // Music and sound effects (the notes you play, ticks, misses) each 0..1,
+  // A small hall: noise that dies away in a second, as the echo of a click.
+  Music.prototype.makeRoom = function () {
+    var ctx = this.ctx;
+    if (!ctx.createConvolver) return;
+    var len = Math.round(ctx.sampleRate * 1.0);
+    var echo = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (var c = 0; c < 2; c++) {
+      var d = echo.getChannelData(c), soft = 0;
+      for (var i = 0; i < len; i++) {
+        soft += ((Math.random() * 2 - 1) - soft) * 0.35; // dull, like a real room
+        d[i] = soft * Math.exp(-6 * i / len);
+      }
+    }
+    var hall = ctx.createConvolver();
+    hall.buffer = echo;
+    this.room = ctx.createGain();
+    this.room.gain.value = ROOM;
+    this.room.connect(hall);
+    hall.connect(this.musicBus);
+  };
+
+  // An output that goes to the music, and a little of it to the hall.
+  Music.prototype.wetBus = function () {
+    var g = this.ctx.createGain();
+    if (this.room) g.connect(this.room);
+    g.connect(this.musicBus);
+    return g;
+  };
+
+  // Music and sound effects (count-in ticks, wrong presses) each 0..1,
   // and a mute over both. Kept until the context exists, then applied.
   Music.prototype.setLevels = function (music, sfx, muted) {
     this.levels = { music: music, sfx: sfx, muted: !!muted };
@@ -193,8 +259,7 @@
     if (!this.ctx) return;
     if (this.chartBus) this.chartBus.disconnect();
     if (this.countBus) this.countBus.disconnect();
-    this.chartBus = this.ctx.createGain();
-    this.chartBus.connect(this.musicBus);
+    this.chartBus = this.wetBus();
     this.countBus = this.ctx.createGain();
     this.countBus.connect(this.sfxBus);
   };
@@ -215,7 +280,7 @@
     }
   };
 
-  // The phrase soundtrack playing at a step, if any.
+  // The phrase going on at a step, if any.
   Music.prototype.partAt = function (step) {
     for (var i = 0; i < this.parts.length; i++) {
       var p = this.parts[i];
@@ -224,84 +289,157 @@
     return null;
   };
 
-  // Hand `bars` bars starting at time `from` (a bar line) to a phrase
-  // soundtrack. The loop comes back on the bar after. `triplets`: the chart
-  // has some, so the hats keep to the beats instead of rubbing against them.
-  Music.prototype.playPart = function (style, from, bars, triplets) {
+  // A phrase takes the melody for `bars` bars from time `from` (a bar line):
+  // the band's own melody rests, the player's notes are the melody
+  // (playTune), and the slot's lift comes on top. The song goes on under it.
+  Music.prototype.playPart = function (slot, from, bars) {
     var step0 = Math.round((from - this.origin) / (this.secondsPerBeat() / 4));
     var keep = this.step - 64;
     this.parts = this.parts.filter(function (p) { return p.step0 + p.steps > keep && p.step0 < step0; });
-    // A new phrase cuts short any soundtrack still running at its start.
+    // A new phrase cuts short any still running at its start.
     this.parts.forEach(function (p) { p.steps = Math.min(p.steps, step0 - p.step0); });
-    this.parts.push({ step0: step0, steps: bars * 16, style: STYLES[style] ? style : 'basic', triplets: !!triplets });
+    this.parts.push({ step0: step0, steps: bars * 16, slot: slot });
   };
 
-  // The chord (as numbers into the song's chord list, or explicit) at a step.
+  // The song's bar at a step, counted from its start.
+  function barOf(step) { return Math.max(0, Math.floor(step / 16)); }
+
+  // The chord at a step, as MIDI notes (root position).
   Music.prototype.chordOfStep = function (step) {
-    var song = this.song, root = song.root;
-    var part = this.partAt(step);
-    var bar = Math.floor(step / 16);
-    var c;
-    if (part) {
-      var st = STYLES[part.style];
-      var pb = Math.floor((step - part.step0) / 16);
-      c = st.minor ? FOE_CHORDS[pb % FOE_CHORDS.length] : song.chords[st.chords[pb % st.chords.length] % song.chords.length];
-    } else {
-      c = song.chords[((bar % song.chords.length) + song.chords.length) % song.chords.length];
-    }
-    return c.map(function (x) { return root + x; });
+    var song = this.song;
+    return song.chords[barOf(step) % song.chords.length].map(function (c) { return song.root + c; });
   };
 
-  // One 16th-note step: the battle loop, or the phrase soundtrack over it.
+  // The melody at a step: the note that starts there or, with `ringing`, the
+  // one still sounding. MIDI, or null.
+  Music.prototype.hookAt = function (step, ringing) {
+    var bar = this.song.hook[barOf(step) % this.song.hook.length];
+    var i = Math.floor((step % 16) / 2);
+    if (!ringing && step % 2) return null;
+    while (ringing && bar[i] === null && i > 0) i--;
+    return bar[i] === null ? null : this.song.root + 12 + bar[i];
+  };
+
+  // One 16th-note step of the song.
   Music.prototype.playStep = function (step, t) {
     var part = this.partAt(step);
-    if (part) { this.playPartStep(part, step, t); return; }
     var s = step % 16;
-    var bar = Math.floor(step / 16);
-    var chord = this.song.chords[bar % this.song.chords.length];
-    var root = this.song.root;
-
-    if (s === 0 || s === 8 || (s === 10 && bar % 2 === 1)) this.kick(t, 0.9);
-    if (s === 4 || s === 12) this.snare(t, 0.5);
-    if (s % 2 === 0) this.hat(t, s % 4 === 2 ? 0.16 : 0.08);
-    if (s % 4 === 0 || s === 14) this.bass(midiToHz(root - 24 + chord[0]), t, this.secondsPerBeat() * 0.45);
-    // Bell-like arpeggio, sparse so the beat stays clear.
-    var arp = [0, 1, 2, 1, 0, 2, 1, 2];
-    if (s % 2 === 0) {
-      var n = chord[arp[(s / 2) % arp.length]];
-      this.pluck(midiToHz(root + 12 + n), t, 0.06);
-    }
-    if (s === 0) this.pad(chord.map(function (c) { return midiToHz(root + c); }), t, this.secondsPerBeat() * 3.8);
-  };
-
-  // A step of a phrase soundtrack: only its chords and hats. Drums, bass and
-  // tune are the chart's notes, queued by songNote.
-  Music.prototype.playPartStep = function (part, step, t) {
-    var st = STYLES[part.style];
-    var local = step - part.step0;
-    var s = local % 16, bar = Math.floor(local / 16);
-    if (st.crash && local === 0) this.noiseHit(t, 0.22, 1.4, 'highpass', 5000);
-    if ((part.triplets ? QUARTERS : perBar(st.hat, bar)).indexOf(s) >= 0) this.hat(t, s % 4 === 0 ? 0.1 : 0.07);
-    if (s !== 0) return;
+    var song = this.song, spb = this.secondsPerBeat();
     var chord = this.chordOfStep(step);
-    if (st.wide) chord = chord.concat([chord[0] + 12, chord[1] + 12]);
-    this.pad(chord.map(function (m) { return midiToHz(m); }), t, this.secondsPerBeat() * 3.8);
+
+    // The groove: always there, the same in a phrase as out of it.
+    if (song.kick[s] === 'x') this.kick(t, 0.9);
+    if (s === 4 || s === 12) this.snare(t, 0.5);
+    if (s % 2 === 0) this.hat(t, s % 4 === 2 ? 0.16 : 0.1);
+    if (song.bass[s] !== '.') {
+      var next = s + 1;
+      while (next < 16 && song.bass[next] === '.') next++;
+      this.bass(midiToHz(fold(chord[0], 33) + { 0: 0, 5: 7, 8: 12 }[song.bass[s]]), t, Math.min(4, next - s) * spb / 4 * 0.85);
+    }
+    var voicing = chord.map(function (m) { return fold(m, 57); });
+    if (song.comp[s] === 'x') this.stab(voicing, t);
+    if (s === 0) this.pad(voicing, t, spb * 3.8);
+
+    if (part) { this.playLift(part, step, t, voicing); return; }
+    this.playMelody(step, t, chord);
+    // A small drum fill leads into every fifth bar, and into a phrase.
+    if (s >= 14 && (barOf(step) % 4 === 3 || this.partAt(step - s + 16))) this.snare(t, s === 14 ? 0.16 : 0.24);
   };
+
+  // While you choose, the band plays the melody, then rests it for as long
+  // so it doesn't wear out. It also makes room for the count-in.
+  Music.prototype.playMelody = function (step, t, chord) {
+    if (step % 2 || this.partAt(step - step % 16 + 16)) return;
+    var bar = barOf(step), bars = this.song.hook.length, sixteenth = this.secondsPerBeat() / 4;
+    if (Math.floor(bar / bars) % 2) {
+      this.pluck(midiToHz(fold(chord[ARP[(step % 16) / 2]], 69)), t, 0.06);
+      return;
+    }
+    var m = this.hookAt(step);
+    if (m === null) return;
+    var end = step + 2;
+    while (end % 16 && this.hookAt(end) === null) end += 2;
+    this.lead(m, t, (end - step) * sixteenth * 0.9, 'song', this.bandBus);
+  };
+
+  Music.prototype.playLift = function (part, step, t, voicing) {
+    var lift = LIFTS[part.slot] || LIFTS.basic, s = step % 16;
+    if (lift.crash && step === part.step0) this.noiseHit(t, 0.2, 1.4, 'highpass', 5000);
+    if (lift.open && s % 4 === 2) this.noiseHit(t, 0.08, 0.14, 'highpass', 6000);
+    if (lift.fast && s % 2) this.hat(t, 0.07);
+    if (lift.wide && s === 0) this.pad(voicing.map(function (m) { return m + 12; }), t, this.secondsPerBeat() * 3.8);
+  };
+
+  // ---- The player's melody ----------------------------------------------------
+
+  // The pitches (MIDI) a chart plays, for notes { lane, time, hold } in time
+  // order. Where the song's melody has a note, the chart plays that note, so
+  // a skill sounds like the song. Where it has none, the tune moves on from
+  // the note before: up for J, down for F. On a beat, on a long note and at
+  // the end it lands on a note of the chord.
+  Music.prototype.tune = function (notes) {
+    var self = this, song = this.song, sixteenth = this.secondsPerBeat() / 4;
+    var low = song.root + 10, high = song.root + 28, last = null;
+    return notes.map(function (n, i) {
+      var step = Math.max(0, Math.round((n.time - self.origin) / sixteenth));
+      var chord = song.chords[barOf(step) % song.chords.length].map(function (c) { return ((c % 12) + 12) % 12; });
+      function inChord(m) { return chord.indexOf((((m - song.root) % 12) + 12) % 12) >= 0; }
+      // A note of the key a semitone from the chord would grate against it.
+      function fits(m) { return inChord(m) || (song.scale.indexOf((((m - song.root) % 12) + 12) % 12) >= 0 && !inChord(m - 1) && !inChord(m + 1)); }
+      var ok = step % 4 === 0 || n.hold || i === notes.length - 1 ? inChord : fits;
+      var m = self.hookAt(step);
+      if (m === null || !ok(m)) {
+        var from = m !== null ? m : last !== null ? last : self.hookAt(step, true);
+        var up = n.lane === 'R' ? 1 : -1;
+        m = null;
+        for (var d = 1; d <= 12 && m === null; d++) {
+          if (ok(from + d * up) && from + d * up >= low && from + d * up <= high) m = from + d * up;
+        }
+        for (d = 1; d <= 12 && m === null; d++) {
+          if (ok(from - d * up) && from - d * up >= low && from - d * up <= high) m = from - d * up;
+        }
+      }
+      last = m;
+      return m;
+    });
+  };
+
+  // Queue a whole phrase as the song's melody, each note at its exact time:
+  // notes are { lane, time, hold (seconds, 0 = tap), voice }, in time order.
+  // They go to the music, not the effects, and are queued ahead so they stay
+  // on the beat even if the page stutters. Returns each note's own output,
+  // for dropNote (null for one already past).
+  Music.prototype.playTune = function (notes) {
+    if (!this.ctx) return notes.map(function () { return null; });
+    var self = this, pitches = this.tune(notes), beat = this.secondsPerBeat();
+    return notes.map(function (n, i) {
+      if (n.time < self.ctx.currentTime) return null;
+      var out = self.ctx.createGain();
+      out.connect(self.chartBus);
+      // A tap rings until the next note, but never long enough to be taken
+      // for a held one.
+      var gap = i + 1 < notes.length ? notes[i + 1].time - n.time : beat;
+      self.lead(pitches[i], n.time, n.hold || Math.min(gap, beat * 0.75) * 0.9, n.voice, out, n.hold > 0);
+      return out;
+    });
+  };
+
+  // Take a queued note back out of the song (its attacker fell).
+  Music.prototype.dropNote = function (out) { if (out) out.disconnect(); };
 
   // ---- Instruments ------------------------------------------------------------
 
-  // A short sound dies away over `decay`. With `hold` it settles after the
-  // hit, so beats in the other lane stay clear, and rings on softly until it
-  // stops there: you hear where a long note ends.
-  Music.prototype.env = function (bus, t, peak, decay, hold) {
+  // A struck sound dies away over `len` seconds. With `sustain` it keeps that
+  // part of its loudness for `len` and then stops: you hear where it ends.
+  Music.prototype.env = function (bus, t, peak, len, sustain) {
     var g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
-    if (hold) {
-      g.gain.exponentialRampToValueAtTime(peak * 0.3, t + Math.min(0.12, hold / 2));
-      g.gain.exponentialRampToValueAtTime(peak * 0.2, t + hold);
+    if (sustain) {
+      g.gain.exponentialRampToValueAtTime(peak * sustain, t + Math.min(0.09, len / 2));
+      g.gain.exponentialRampToValueAtTime(peak * sustain * 0.8, t + len);
     }
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (hold ? hold + HOLD_TAIL : decay));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len + (sustain ? TAIL : 0));
     g.connect(bus);
     return g;
   };
@@ -341,27 +479,58 @@
     o.start(t); o.stop(t + decay + 0.02);
   };
 
-  Music.prototype.bass = function (hz, t, len, bus, hold) {
+  Music.prototype.bass = function (hz, t, len) {
     var o = this.ctx.createOscillator();
     o.type = 'sawtooth';
     o.frequency.value = hz;
     var f = this.ctx.createBiquadFilter();
     f.type = 'lowpass'; f.frequency.value = 420;
     o.connect(f);
-    f.connect(this.env(bus || this.musicBus, t, 0.32, len, hold));
-    o.start(t); o.stop(t + Math.max(len, (hold || 0) + HOLD_TAIL) + 0.02);
+    f.connect(this.env(this.musicBus, t, 0.34, len, 0.6));
+    o.start(t); o.stop(t + len + TAIL + 0.02);
+  };
+
+  // A melody note on a character's instrument, `len` seconds long. A held
+  // one sustains on every instrument.
+  Music.prototype.lead = function (midi, t, len, voice, bus, held) {
+    var v = VOICES[voice] || VOICES.foe;
+    var hz = midiToHz(midi + (v.oct || 0));
+    var sustain = held ? v.sustain || 0.5 : v.sustain;
+    if (!sustain) len = v.decay;
+    var out = this.env(bus, t, v.vol, len, sustain);
+    var to = out;
+    if (v.filter) {
+      to = this.ctx.createBiquadFilter();
+      to.type = 'lowpass'; to.frequency.value = v.filter;
+      to.connect(out);
+    }
+    var end = t + len + TAIL + 0.02;
+    (v.detune ? [0, v.detune] : [0]).forEach(function (cents) {
+      var o = this.ctx.createOscillator();
+      o.type = v.type;
+      o.frequency.value = hz * Math.pow(2, cents / 1200);
+      o.connect(to);
+      o.start(t); o.stop(end);
+    }, this);
+    if (v.bell) this.tone(hz * v.bell, t, v.vol * 0.25, 0.12, 'sine', bus);
   };
 
   Music.prototype.pluck = function (hz, t, vol) {
-    this.tone(hz, t, vol, 0.25, 'triangle');
+    this.tone(hz, t, vol, 0.25, 'triangle', this.bandBus);
   };
 
-  Music.prototype.pad = function (freqs, t, len) {
+  // A short chord.
+  Music.prototype.stab = function (midis, t) {
+    midis.forEach(function (m) { this.tone(midiToHz(m), t, 0.07, 0.2, 'triangle', this.bandBus); }, this);
+  };
+
+  // A long soft chord under everything.
+  Music.prototype.pad = function (midis, t, len) {
     var self = this;
-    freqs.forEach(function (hz) {
+    midis.forEach(function (m) {
       var o = self.ctx.createOscillator();
       o.type = 'sine';
-      o.frequency.value = hz;
+      o.frequency.value = midiToHz(m);
       var g = self.ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.035, t + 0.3);
@@ -373,8 +542,7 @@
 
   // ---- Sound effects (played on the sfx bus) ----------------------------------
 
-  // The chord the music plays at time t, as MIDI notes (root position):
-  // the battle loop's, or the phrase soundtrack's while one plays.
+  // The chord the music plays at time t, as MIDI notes (root position).
   Music.prototype.chordAt = function (t) {
     if (!this.playing) return this.song.chords[0].map(function (c) { return this.song.root + c; }, this);
     var step = Math.floor((t - this.origin) / (this.secondsPerBeat() / 4) + 1e-6);
@@ -385,55 +553,7 @@
   // two octaves up, so it sits in the song's key.
   Music.prototype.tick = function (t, accent) {
     var root = this.chordAt(t)[0];
-    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.2, 0.05, 'square', this.countBus);
-  };
-
-  // The MIDI note a chart note plays: a tone of the chord under it, low for
-  // F and high for J, moving through the chord as the lane repeats.
-  Music.prototype.chartPitch = function (lane, t, step, voice) {
-    var ch = this.chordAt(t);
-    var v = VOICES[voice] || VOICES.foe;
-    var m = lane === 'L' ? ch[step % 2 === 0 ? 0 : 2] : [ch[1], ch[2], ch[0] + 12][step % 3];
-    return m + 12 + v.oct;
-  };
-
-  // One chart note, played by the song itself at its exact time t: kick and
-  // bass for the left lane, snare for the right, and the tune on the
-  // character's instrument. A long note rings for its `hold` seconds. It
-  // goes to the music, not the effects, and is queued ahead so it stays on
-  // the beat even if the page stutters. Returns the note's own output, for
-  // dropNote.
-  Music.prototype.songNote = function (lane, t, step, voice, hold) {
-    if (!this.ctx || t < this.ctx.currentTime) return null;
-    var out = this.ctx.createGain();
-    out.connect(this.chartBus);
-    if (lane === 'L') {
-      this.kick(t, 0.9, out);
-      this.bass(midiToHz(this.chordAt(t)[0] - 24), t, this.secondsPerBeat() * 0.4, out, hold);
-    } else {
-      this.snare(t, 0.5, out);
-    }
-    this.lead(midiToHz(this.chartPitch(lane, t, step, voice)), t, voice, hold, out);
-    return out;
-  };
-
-  // Take a queued note back out of the song (its attacker fell).
-  Music.prototype.dropNote = function (out) { if (out) out.disconnect(); };
-
-  Music.prototype.lead = function (hz, t, voice, hold, bus) {
-    var v = VOICES[voice] || VOICES.foe;
-    var o = this.ctx.createOscillator();
-    o.type = v.type;
-    o.frequency.value = hz;
-    var out = this.env(bus, t, v.vol * LEAD_GAIN, v.decay, hold);
-    if (v.filter) {
-      var f = this.ctx.createBiquadFilter();
-      f.type = 'lowpass'; f.frequency.value = v.filter;
-      o.connect(f); f.connect(out);
-    } else {
-      o.connect(out);
-    }
-    o.start(t); o.stop(t + Math.max(v.decay, (hold || 0) + HOLD_TAIL) + 0.02);
+    this.tone(midiToHz(root + (accent ? 36 : 24)), t, 0.3, 0.07, 'triangle', this.countBus);
   };
 
   // A press that hits no note: a soft tap, unlike any sound of the song, so
@@ -455,6 +575,6 @@
   Music.prototype.resume = function () { if (this.ctx) return this.ctx.resume(); };
 
   Music.SOUND_DELAY = SOUND_DELAY;
+  Music.SONGS = SONGS;
   root.Music = Music;
-  root.SONG_COUNT = SONGS.length;
 })(this);

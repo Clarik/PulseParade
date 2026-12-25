@@ -147,29 +147,39 @@ test('steps whose time has passed are dropped, not played late', function () {
 // Follows a sound to the bus it ends up on.
 function busOf(m, n) { while (n && n !== m.musicBus && n !== m.sfxBus) n = n.to; return n === m.musicBus ? 'music' : n === m.sfxBus ? 'effects' : null; }
 
+// Notes for playTune: beats after bar `bar` of the song.
+function chart(m, bar, list) {
+  var spb = 60 / m.bpm;
+  return list.map(function (x) {
+    return { lane: x[1], time: m.origin + (bar * 4 + x[0]) * spb, hold: (x[2] || 0) * spb, voice: x[3] || 'reed' };
+  });
+}
+
 test('the song plays a chart note at its exact time, on the music volume, and never in the past', function () {
   var sb = load({ value: 0 });
   var m = new sb.Music();
   m.init();
-  m.ctx.currentTime = 3;
-  m.songNote('L', 3.75, 0, 'reed', 0);
-  m.songNote('R', 4.125, 0, 'golem', 0.5);
-  var at = m.ctx.started.filter(function (s) { return s.time === 3.75; });
-  assert.equal(at.length, 3); // kick, bass, tune
-  assert.equal(m.ctx.started.length, 6); // and the snare's two parts with its tune
-  m.ctx.started.forEach(function (s) {
-    assert.ok(s.time === 3.75 || s.time === 4.125);
-    assert.equal(busOf(m, s.node), 'music');
-  });
+  m.start(120, 0);
+  m.ctx.currentTime = 1.5;
   m.ctx.started.length = 0;
-  m.songNote('L', 2.5, 0, 'reed', 0);
-  assert.equal(m.ctx.started.length, 0);
+  var notes = chart(m, 1, [[-2, 'L'], [0, 'L'], [0.5, 'R'], [1, 'L', 1, 'golem']]);
+  var outs = m.playTune(notes);
+  assert.equal(outs[0], null); // already past
+  notes.slice(1).forEach(function (n) {
+    var at = m.ctx.started.filter(function (s) { return s.time === n.time; });
+    assert.ok(at.length >= 1, 'silent note at ' + n.time);
+    at.forEach(function (s) { assert.equal(busOf(m, s.node), 'music'); assert.equal(s.kind, 'osc'); }); // a tune, no drum
+  });
+  assert.equal(m.ctx.started.filter(function (s) { return s.time < 1.5; }).length, 0);
+  // A dropped note is no longer heard; the others are.
+  m.dropNote(outs[1]);
+  m.ctx.started.forEach(function (s) { assert.equal(busOf(m, s.node), s.time === notes[1].time ? null : 'music'); });
 });
 
 function pitchClass(hz) { return ((Math.round(69 + 12 * Math.log2(hz / 440)) % 12) + 12) % 12; }
 
 test('count-in ticks use the chord playing now, in every song', function () {
-  for (var song = 0; song < 5; song++) {
+  for (var song = 0; song < 6; song++) {
     var sb = load({ value: 0 });
     var m = new sb.Music();
     m.init();
@@ -200,83 +210,159 @@ test('the sounds of a press have no pitch and are effects, not music', function 
   m.ctx.started.forEach(function (x) { assert.equal(x.kind, 'noise'); assert.equal(busOf(m, x.node), 'effects'); });
 });
 
-test('a chart note plays the character\'s instrument on a tone of the chord under it', function () {
-  var sb = load({ value: 0 });
-  var m = new sb.Music();
-  m.init();
-  m.start(100, 2); // the F song
-  var t = m.origin + 2.4 * 1 + 0.6; // in the second bar
+// Everything the song plays in `bars` bars from bar `bar`, as "step kind type Hz".
+function played(m, bar, bars, keep) {
   m.ctx.started.length = 0;
-  m.songNote('L', t, 0, 'reed', 0);
-  m.songNote('R', t + 0.3, 1, 'golem', 0.9);
-  var chord = m.chordAt(t).map(function (n) { return ((n % 12) + 12) % 12; });
-  var oscs = m.ctx.started.filter(function (x) { return x.kind === 'osc' && x.node.type !== ''; });
-  var reed = oscs.filter(function (x) { return x.time === t && x.node.type === 'sine' && x.node.frequency.value > 0; });
-  var golem = oscs.filter(function (x) { return x.time === t + 0.3 && x.node.type === 'sawtooth'; });
-  assert.equal(reed.length, 1);
-  assert.equal(golem.length, 1);
-  [reed[0], golem[0]].forEach(function (x) { assert.ok(chord.indexOf(pitchClass(x.node.frequency.value)) >= 0); });
-  assert.ok(golem[0].node.frequency.value < reed[0].node.frequency.value); // golem plays low
-});
-
-test('a skill slot soundtrack takes over for its bars, then the loop comes back', function () {
-  var sb = load({ value: 0 });
-  var m = new sb.Music();
-  m.init();
-  m.start(120, 0); // 16th = 0.125 s, bar = 2 s
-  var bar = 2;
-  m.playPart('skill2', m.origin + bar, 1); // the second bar
-  m.ctx.started.length = 0;
-  m.step = 0;
-  while (m.stepTime(m.step) < m.origin + 3 * bar) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
-  function inPart(x) { return x.time >= m.origin + bar - 1e-9 && x.time < m.origin + 2 * bar - 1e-9; }
-  var plucks = m.ctx.started.filter(function (x) {
-    return x.kind === 'osc' && x.node.type === 'triangle' && x.node.frequency.value > 300;
+  for (var s = bar * 16; s < (bar + bars) * 16; s++) m.playStep(s, m.stepTime(s));
+  return m.ctx.started.filter(keep || function () { return true; }).map(function (x) {
+    var step = Math.round((x.time - m.origin) / (60 / m.bpm / 4)) - bar * 16;
+    return step + ' ' + x.kind + ' ' + x.node.type + ' ' + Math.round(x.node.frequency.value) + (x.kind === 'noise' ? ' ' + x.node.to.type + ' ' + x.node.to.frequency.value : '');
   });
-  assert.ok(plucks.length >= 12); // the loop's arpeggio, before and after
-  plucks.forEach(function (x) { assert.ok(!inPart(x), 'loop arpeggio inside the phrase at ' + x.time); });
-  // No drums or bass of its own: the chart's notes are those.
-  var beats = m.ctx.started.filter(function (x) { return x.kind === 'osc' && x.node.type !== 'sine' && inPart(x); });
-  assert.equal(beats.length, 0);
-  assert.equal(m.ctx.started.filter(function (x) { return x.kind === 'noise' && inPart(x); }).length, 16); // its hats
-  // Its chord is its own (the song's third chord), and chordAt reports it.
-  var expect = Array.from(m.song.chords[2], function (c) { return m.song.root + c; });
-  assert.deepEqual(Array.from(m.chordAt(m.origin + bar + 0.5)), expect);
-  // After it, the loop's own chord for that bar (the third bar: chord 2).
-  assert.deepEqual(Array.from(m.chordAt(m.origin + 2 * bar + 0.5)), expect);
-  assert.deepEqual(Array.from(m.chordAt(m.origin + 0.5)), Array.from(m.song.chords[0], function (c) { return m.song.root + c; }));
+}
+
+test('the song goes on through a phrase: the same drums, bass and chords as without one', function () {
+  for (var song = 0; song < 6; song++) {
+    ['basic', 'skill1', 'skill2', 'ult', 'foe'].forEach(function (slot) {
+      var sb = load({ value: 0 });
+      var m = new sb.Music();
+      m.init();
+      m.start(120, song);
+      // Bars 5 to 8 of the song, first with the melody resting (it is the only thing a phrase replaces).
+      m.playMelody = function () {};
+      m.partAt = function () { return null; };
+      var loop = played(m, 4, 3);
+      delete m.partAt;
+      m.playPart(slot, m.origin + 4 * 2, 3);
+      var phrase = played(m, 4, 3);
+      assert.ok(loop.length > 60);
+      loop.forEach(function (x) {
+        var i = phrase.indexOf(x);
+        assert.ok(i >= 0, 'song ' + song + ' ' + slot + ' loses ' + x);
+        phrase.splice(i, 1);
+      });
+      // What is left over is the slot's lift.
+      if (slot === 'basic' || slot === 'foe') assert.equal(phrase.length, 0);
+      else assert.ok(phrase.length >= 12, slot + ' adds its lift');
+    });
+  }
 });
 
-test('with triplets in the chart the hats keep to the beats', function () {
+test('all songs share one basic beat: kick on 1 and 3, snare on 2 and 4, hats on the eighths', function () {
+  for (var song = 0; song < 6; song++) {
+    var sb = load({ value: 0 });
+    var m = new sb.Music();
+    m.init();
+    m.start(100, song);
+    var bar = played(m, 0, 1);
+    function has(step, what) { return bar.some(function (x) { return x.indexOf(step + ' ' + what) === 0; }); }
+    [0, 8].forEach(function (s) { assert.equal(m.song.kick[s], 'x'); });
+    [4, 12].forEach(function (s) { assert.ok(has(s, 'noise  0 highpass 1400'), 'snare at ' + s); });
+    for (var s = 0; s < 16; s += 2) assert.ok(bar.some(function (x) { return x.indexOf(s + ' noise') === 0 && x.indexOf('7000') > 0; }), 'hat at ' + s);
+    // Nothing the song itself plays falls between the eighths.
+    ['kick', 'bass', 'comp'].forEach(function (k) {
+      assert.equal(m.song[k].length, 16);
+      for (var i = 1; i < 16; i += 2) assert.equal(m.song[k][i], '.', 'song ' + song + ' ' + k);
+    });
+  }
+});
+
+test('the band\'s melody rests while the player plays it, and for the bar of the count-in', function () {
   var sb = load({ value: 0 });
   var m = new sb.Music();
   m.init();
   m.start(120, 0);
-  m.playPart('skill2', m.origin + 2, 1, true);
-  m.ctx.started.length = 0;
-  for (var s = 16; s < 32; s++) m.playStep(s, m.stepTime(s));
-  var hats = m.ctx.started.filter(function (x) { return x.kind === 'noise'; }).map(function (x) { return Math.round((x.time - m.origin - 2) / 0.5 * 1000) / 1000; });
-  assert.deepEqual(hats, [0, 1, 2, 3]);
+  var bars = [], lead = m.lead;
+  m.lead = function (midi, t, len, voice) { bars.push(Math.floor((t - m.origin) / 2 + 1e-6)); assert.equal(voice, 'song'); };
+  m.playPart('basic', m.origin + 2 * 2, 1); // the third bar
+  played(m, 0, 16);
+  m.lead = lead;
+  function has(b) { return bars.indexOf(b) >= 0; }
+  assert.deepEqual([0, 1, 2, 3].map(has), [true, false, false, true]);
+  assert.deepEqual([4, 5, 6, 7].map(has), [false, false, false, false]); // rested every other time
+  assert.deepEqual([8, 9, 10, 11].map(has), [true, true, true, true]);
 });
 
-test('every slot has its own soundtrack, and the foes have a minor one', function () {
-  var sb = load({ value: 0 });
-  var m = new sb.Music();
-  m.init();
-  m.start(120, 0);
-  var seen = {};
-  ['basic', 'skill1', 'skill2', 'ult', 'foe'].forEach(function (style, i) {
-    var from = m.origin + 2 * (2 * i + 1);
-    m.playPart(style, from, 2);
-    m.ctx.started.length = 0;
-    m.step = Math.round((from - m.origin) / 0.125);
-    for (var k = 0; k < 32; k++) { m.playStep(m.step, m.stepTime(m.step)); m.step++; }
-    var sig = m.ctx.started.map(function (x) { return Math.round((x.time - from) * 8) + x.kind + x.node.type; }).join(',');
-    seen[sig] = style;
-    if (style === 'foe') {
-      var ch = m.chordAt(from + 0.1);
-      assert.equal(ch[1] - ch[0], 3); // a minor third
+test('the melody of every song sits on its chords on the beats, and in its key between them', function () {
+  for (var song = 0; song < 6; song++) {
+    var sb = load({ value: 0 });
+    var m = new sb.Music();
+    m.init();
+    m.start(100, song);
+    for (var step = 0; step < 64; step += 2) {
+      var n = m.hookAt(step);
+      if (n === null) continue;
+      var pc = (n - m.song.root + 120) % 12;
+      var chord = m.song.chords[Math.floor(step / 16)].map(function (c) { return (c + 120) % 12; });
+      if (step % 4 === 0) assert.ok(chord.indexOf(pc) >= 0, 'song ' + song + ' step ' + step);
+      else assert.ok(chord.indexOf(pc) >= 0 || m.song.scale.indexOf(pc) >= 0, 'song ' + song + ' step ' + step);
     }
-  });
-  assert.equal(Object.keys(seen).length, 5);
+  }
+});
+
+test('a chart plays the song\'s own melody where it has a note, and always fits the chord', function () {
+  var C = require('../js/combat.js');
+  var own = 0, all = 0;
+  for (var song = 0; song < 6; song++) {
+    var sb = load({ value: 0 });
+    var m = new sb.Music();
+    m.init();
+    m.start(100, song);
+    for (var bar = 0; bar < 4; bar++) {
+      C.ROSTER.forEach(function (id) {
+        C.SKILL_KEYS.forEach(function (key) {
+          var notes = chart(m, bar, C.HEROES[id].skills[key].pattern.slice().sort(function (a, b) { return a.beat - b.beat; }).map(function (p) { return [p.beat, p.lane, p.hold]; }));
+          var tune = Array.from(m.tune(notes));
+          assert.equal(tune.length, notes.length);
+          tune.forEach(function (n, i) {
+            var where = 'song ' + song + ' ' + id + ' ' + key + ' note ' + i;
+            var step = Math.round((notes[i].time - m.origin) / 0.15);
+            var chord = m.chordAt(notes[i].time + 0.001).map(function (c) { return c % 12; });
+            assert.ok(n >= m.song.root + 10 && n <= m.song.root + 28, where + ' in range: ' + n);
+            if (step % 4 === 0 || notes[i].hold || i === tune.length - 1) assert.ok(chord.indexOf(n % 12) >= 0, where + ' is on the chord');
+            else assert.ok(chord.indexOf(n % 12) >= 0 || m.song.scale.indexOf((n - m.song.root + 120) % 12) >= 0, where + ' is in the key');
+            all++;
+            if (n === m.hookAt(step)) own++;
+          });
+          assert.deepEqual(Array.from(m.tune(notes)), tune); // the same every time
+        });
+      });
+    }
+  }
+  assert.ok(own / all > 0.4, 'only ' + Math.round(own / all * 100) + '% of the notes are the song\'s melody');
+});
+
+test('between the melody\'s notes the tune goes up for J and down for F', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(120, 0); // first bar: 4 - 4 7 - 9 7 -
+  var up = m.tune(chart(m, 0, [[0, 'L'], [0.5, 'R'], [1, 'L']])), down = m.tune(chart(m, 0, [[0, 'L'], [0.5, 'L'], [1, 'L']]));
+  assert.ok(up[1] > up[0]);
+  assert.ok(down[1] < down[0]);
+  assert.equal(up[2], down[2]);
+});
+
+test('each character plays its own instrument, and a held note lasts as long as it is held', function () {
+  var sb = load({ value: 0 });
+  var m = new sb.Music();
+  m.init();
+  m.start(120, 0);
+  var made = [], env = m.env;
+  m.env = function (bus, t, peak, len, sustain) { made.push({ t: t, len: len, sustain: sustain }); return env.apply(m, arguments); };
+  // A struck instrument dies away on a tap, and rings on a hold.
+  m.playTune(chart(m, 1, [[0, 'L', 0, 'kettle'], [1, 'R', 2, 'kettle']]));
+  var tap = made[0], hold = made.filter(function (x) { return x.len === 1; })[0];
+  assert.ok(!tap.sustain);
+  assert.ok(hold.sustain > 0);
+  // A blown one keeps going to the next note, but not for a whole beat.
+  made.length = 0;
+  m.playTune(chart(m, 2, [[0, 'L', 0, 'reed'], [2, 'R', 0, 'reed']]));
+  assert.ok(made[0].sustain > 0 && made[0].len < 0.5 && made[0].len > 0.25);
+  // Golem plays an octave lower.
+  m.ctx.started.length = 0;
+  m.playTune(chart(m, 3, [[0, 'L', 0, 'reed']]));
+  var reed = m.ctx.started[0].node.frequency.value;
+  m.ctx.started.length = 0;
+  m.playTune(chart(m, 3, [[0, 'L', 0, 'golem']]));
+  assert.ok(Math.abs(m.ctx.started[0].node.frequency.value - reed / 2) < 0.01);
 });

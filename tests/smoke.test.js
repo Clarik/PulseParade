@@ -125,19 +125,7 @@ test('with an offset, a note is drawn on the hit line at the moment it is judged
   assert.equal(note.grade, 'perfect');
 });
 
-// The times of the strong sounds (drums, bass, tune) the song itself plays: queued notes plus its own steps.
-function songBeats(h, from, to) {
-  var m = h.api.music, out = [];
-  h.ctx().sounds.forEach(function (x) {
-    var n = x.node;
-    while (n && n !== m.musicBus) n = n.to;
-    // Chords swell and hats tick: neither is a beat. They play as the steps go by, not queued.
-    if (n && x.time >= from - 1e-6 && x.time <= to + 1e-6) out.push(x.time);
-  });
-  return out;
-}
-
-test('the song plays exactly your notes: every note of every move is its beat, and it has no other', function () {
+test('every note of every move is a note of the song\'s melody, at its exact time, and nothing else is queued', function () {
   var C = require('../js/combat.js');
   var KEYS = { basic: 'q', skill1: 'w', skill2: 'e', ult: 'r' };
   C.ROSTER.forEach(function (id) {
@@ -149,16 +137,48 @@ test('the song plays exactly your notes: every note of every move is its beat, a
       h.ctx().sounds.length = 0;
       h.key(KEYS[key]);
       if (h.game.mode === 'choose') h.key(KEYS[key]); // confirm the bandmate
-      var notes = h.game.phrase.notes, first = notes[0].time, last = notes[notes.length - 1].time;
-      var beats = songBeats(h, first, last);
+      var m = h.api.music, notes = h.game.phrase.notes;
+      var tune = h.ctx().sounds.filter(function (x) {
+        for (var n = x.node; n; n = n.to) if (n === m.chartBus) return true;
+        return false;
+      }).map(function (x) { return x.time; });
       notes.forEach(function (n) {
-        assert.ok(beats.some(function (t) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': silent note at ' + n.time);
+        assert.ok(tune.some(function (t) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': silent note at ' + n.time);
       });
-      beats.forEach(function (t) {
-        assert.ok(notes.some(function (n) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': a beat with no note at ' + t);
+      tune.forEach(function (t) {
+        assert.ok(notes.some(function (n) { return Math.abs(t - n.time) < 1e-9; }), id + ' ' + key + ': a sound with no note at ' + t);
       });
     });
   });
+});
+
+test('the song keeps its drums and bass going under a move and under the foes\' turn', function () {
+  var h = boot();
+  h.api.actions.start();
+  var m = h.api.music, kicks = [], bass = [];
+  var kick = m.kick, low = m.bass;
+  m.kick = function (t) { kicks.push(t); kick.apply(m, arguments); };
+  m.bass = function (hz, t) { bass.push(t); low.apply(m, arguments); };
+  function steady(p) {
+    var bar = 4 * m.secondsPerBeat();
+    var first = Math.min.apply(null, p.notes.map(function (n) { return n.time; }));
+    for (var t = first - bar / 2; t < p.end - 1e-6; t += bar / 2) {
+      [kicks, bass].forEach(function (list) {
+        assert.ok(list.some(function (x) { return Math.abs(x - t) < 1e-6; }), 'the beat drops out at ' + (t - first));
+      });
+    }
+  }
+  var seen = {};
+  for (var turn = 0; turn < 12 && !(seen.attack && seen.enemy); turn++) {
+    if (h.game.mode === 'choose') h.key('q');
+    var p = h.game.phrase;
+    if (!p) { m.schedule(); h.wait(0.05); continue; }
+    while (h.ctx().currentTime < p.end) { m.schedule(); h.wait(0.05); } // the page runs as usual, no key pressed
+    steady(p);
+    seen[p.kind === 'enemy' ? 'enemy' : 'attack'] = true;
+    for (var i = 0; i < 60 && (h.game.phrase === p || h.game.mode === 'between'); i++) { m.schedule(); h.wait(0.05); }
+  }
+  assert.ok(seen.attack && seen.enemy);
 });
 
 test('fakes are beats the song leaves out', function () {
@@ -185,31 +205,23 @@ test('fakes are beats the song leaves out', function () {
   assert.equal(ctx.started.indexOf(ctx.currentTime), -1);
 });
 
-test('a skill gets its slot soundtrack from the next bar, and each note is a chord tone of it', function () {
+test('a skill starts on a bar line of the song, counted in, and lifts the song by its slot', function () {
   var h = boot();
   h.api.actions.start();
   h.sandbox.__frame();
-  var ctx = h.ctx();
-  var music = h.api.music;
+  var music = h.api.music, ticks = [];
+  music.tick = function (t) { ticks.push(t); };
   h.key('w'); // Kettle's Rumble
   var notes = h.game.phrase.notes;
-  notes.forEach(function (n) {
-    // The tune, and the bass under a left-lane note (190 Hz is the snare's body).
-    var tones = ctx.sounds.filter(function (x) { return Math.abs(x.time - n.time) < 1e-9 && x.node.frequency.value > 0 && x.node.frequency.value !== 190; });
-    assert.equal(tones.length, n.lane === 'L' ? 2 : 1, 'the note at ' + n.time);
-    var chord = music.chordAt(n.time).map(function (m) { return ((m % 12) + 12) % 12; });
-    tones.forEach(function (x) {
-      var pc = ((Math.round(69 + 12 * Math.log2(x.node.frequency.value / 440)) % 12) + 12) % 12;
-      assert.ok(chord.indexOf(pc) >= 0, 'note at ' + n.time + ' is in the chord');
-    });
-  });
-  // Rumble is a Skill 1: its soundtrack starts on the bar line where the chart does.
   var part = music.parts[music.parts.length - 1];
-  assert.equal(part.style, 'skill1');
+  assert.equal(part.slot, 'skill1');
   var stepLen = music.secondsPerBeat() / 4;
   assert.ok(Math.abs(music.origin + part.step0 * stepLen - notes[0].time) < 1e-6);
   assert.equal(part.step0 % 16, 0);
   assert.ok(music.origin + (part.step0 + part.steps) * stepLen > notes[notes.length - 1].time);
+  // Two to four ticks, on the beats right before it.
+  assert.ok(ticks.length >= 2 && ticks.length <= 4);
+  ticks.forEach(function (t, i) { assert.ok(Math.abs(notes[0].time - (ticks.length - i) * 4 * stepLen - t) < 1e-6); });
 });
 
 test('only wrong presses make a sound: not hits, notes gone by, or calibration taps', function () {

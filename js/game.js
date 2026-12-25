@@ -909,20 +909,17 @@
     // Start on the next bar of the music, far enough ahead for notes to scroll in.
     var start = R.nextBeatAfter(now, music.origin, music.bpm, APPROACH + 0.15, 4);
     var notes = R.scheduleNotes(pattern, start, music.bpm);
-    music.tick(start - 2 * spb, false);
-    music.tick(start - spb, false);
-    // The skill slot's own soundtrack takes over from the loop for the bars
-    // the chart needs (the foes' turn has one too), and the song plays the
-    // chart: every real note is its kick or snare and its tune, at the
-    // note's exact time. A fake is a beat the song doesn't play.
+    // Count in on the beats that are left before it: a whole bar if it fits.
+    for (var k = 4; k >= 1; k--) if (start - k * spb > music.ctx.currentTime) music.tick(start - k * spb, k === 1);
+    // The song plays on, drums, bass and chords. For the bars the chart needs
+    // its melody is the chart's: every real note sounds at its exact time. A
+    // fake is a beat the melody leaves out.
     var beats = (R.lastTime(notes) - start) / spb;
-    var triplets = pattern.some(function (n) { return Math.abs(n.beat * 4 - Math.round(n.beat * 4)) > 1e-6; });
-    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)), triplets);
-    var steps = { L: 0, R: 0 };
-    notes.forEach(function (n) {
-      if (n.decoy) return;
-      n.sound = music.songNote(n.lane, n.time, steps[n.lane]++, chartVoice(n), n.hold ? n.endTime - n.time : 0);
-    });
+    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)));
+    var real = notes.filter(function (n) { return !n.decoy; }).sort(function (a, b) { return a.time - b.time; });
+    music.playTune(real.map(function (n) {
+      return { lane: n.lane, time: n.time, hold: n.hold ? n.endTime - n.time : 0, voice: chartVoice(n) };
+    })).forEach(function (sound, i) { real[i].sound = sound; });
     game.phrase = { notes: notes, kind: kind, end: R.lastTime(notes) };
     game.mode = 'phrase';
     showBanner(title, sub);

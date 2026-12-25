@@ -66,16 +66,17 @@ under each thumb. While you pick a move, the menu takes their place.
    - Basic charts are eighth notes with an off-beat or two. Skill 1 adds
      more off-beats, Skill 2 and the Ultimate add quick sixteenth notes and
      triplets that swap between F and J, so they are the hardest to land.
-   - The song plays your notes. Every phrase starts on the next bar, and from
-     there the song's own kick and bass play the F notes, its snare the J
-     notes, and its tune runs over both on the character's instrument. So
-     every strong beat you hear is one you press, a long note rings for as
-     long as you hold it, and a fake is a beat the song leaves out.
-   - Around that, each move has its own backing: a steady march for Basic,
-     hats between the beats for Skill 1, quick hats for Skill 2, a crash and
-     wide chords for the Ultimate (the same for every character), and a
-     sparse minor one for the foes' turn. The battle loop comes back on the
-     bar after.
+   - The song never stops. Its drums, bass and chords play on from the start
+     of a fight to the end, through your moves and the foes' turn. Every song
+     has the same basic beat (kick on 1 and 3, snare on 2 and 4), and a move
+     starts on the next bar after a count-in, so its notes fall on that beat.
+   - Your notes are the song's melody. While you choose, the band plays it;
+     during a move it rests and your character plays it instead, one tone for
+     each note on the track. Where the chart has more notes than the melody,
+     J goes up and F goes down. A long note rings for as long as you hold it,
+     and a fake is a beat the melody leaves out.
+   - Bigger moves lift the song: open hats for Skill 1, quick hats for Skill
+     2, and both with a crash and high chords for the Ultimate.
    - Your key press makes no sound when it hits a note (it would reach the
      speakers late), and a note you let go by stays quiet. Only a wrong press
      is heard: a thud for a fake or a long note let go early, a soft tap when
