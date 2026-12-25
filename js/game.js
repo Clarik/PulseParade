@@ -915,7 +915,8 @@
     // its melody is the chart's: every real note sounds at its exact time. A
     // fake is a beat the melody leaves out.
     var beats = (R.lastTime(notes) - start) / spb;
-    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)));
+    music.playPart(kind === 'enemy' ? 'foe' : pattern[0].skill, start, Math.max(1, Math.ceil((beats + 0.5) / 4)),
+      pattern.some(function (n) { return n.beat * 2 % 1 !== 0; }));
     var real = notes.filter(function (n) { return !n.decoy; }).sort(function (a, b) { return a.time - b.time; });
     music.playTune(real.map(function (n) {
       return { lane: n.lane, time: n.time, hold: n.hold ? n.endTime - n.time : 0, voice: chartVoice(n) };

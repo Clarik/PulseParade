@@ -232,7 +232,7 @@ test('the song goes on through a phrase: the same drums, bass and chords as with
       m.partAt = function () { return null; };
       var loop = played(m, 4, 3);
       delete m.partAt;
-      m.playPart(slot, m.origin + 4 * 2, 3);
+      m.playPart(slot, m.origin + 4 * 2, 3, slot === 'skill2' || slot === 'ult');
       var phrase = played(m, 4, 3);
       assert.ok(loop.length > 60);
       loop.forEach(function (x) {
@@ -328,7 +328,7 @@ test('a chart plays the song\'s own melody where it has a note, and always fits 
       });
     }
   }
-  assert.ok(own / all > 0.4, 'only ' + Math.round(own / all * 100) + '% of the notes are the song\'s melody');
+  assert.ok(own / all > 0.5, 'only ' + Math.round(own / all * 100) + '% of the notes are the song\'s melody');
 });
 
 test('between the melody\'s notes the tune goes up for J and down for F', function () {

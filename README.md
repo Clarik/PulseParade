@@ -63,9 +63,10 @@ under each thumb. While you pick a move, the menu takes their place.
    - Good (within 110 ms): 80%
    - Miss: nothing, and your combo resets
    - Combo adds +3% per note in a row, up to +30%.
-   - Basic charts are eighth notes with an off-beat or two. Skill 1 adds
-     more off-beats, Skill 2 and the Ultimate add quick sixteenth notes and
-     triplets that swap between F and J, so they are the hardest to land.
+   - Notes sit on the song's own beat: F more often with the kick, J with
+     the snare, and the ones between with the hats. Basic and Skill 1 last a bar.
+     Skill 2 and the Ultimate go on for up to two, with a quick extra note
+     into a beat here and there, so they are the hardest to land.
    - The song never stops. Its drums, bass and chords play on from the start
      of a fight to the end, through your moves and the foes' turn. Every song
      has the same basic beat (kick on 1 and 3, snare on 2 and 4), and a move
@@ -118,7 +119,7 @@ under each thumb. While you pick a move, the menu takes their place.
 | **Baton**, conductor, 115 HP | Twang | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
 | **Mumblemoth**, duster, 105 HP | Breeze | Flutter: one enemy | Itchy Dust: one enemy, and sleepy dust that hurts it for 3 turns | Dust Cloud: all enemies, a little dust each | Lullaby Swarm: all enemies, heavy dust |
 | **Static Slug**, charger, 130 HP | Boom | Crackle: off-beat hits | Static Build: weak hits that earn up to 3 Sparks | Jolt: all enemies | Overload: one enemy, +50% power for every Spark left after paying, and spends them all |
-| **Tremble Wisp**, flurry, 100 HP | Twang | Shiver: nine quick notes | Cold Flicker: all enemies | Rattle Run: one enemy, long run | Shatter: one enemy, +5% per note of your combo (up to 30) |
+| **Tremble Wisp**, flurry, 100 HP | Twang | Shiver: nine notes in a row | Cold Flicker: all enemies | Rattle Run: one enemy, long run | Shatter: one enemy, +5% per note of your combo (up to 30) |
 | **Mute Golem**, wall, 150 HP | Boom | Slam: hold, then a heavy hit | Pebble Toss: one enemy | Quake Step: all enemies | Stone Wall: until your next turn every enemy attack aims at the Golem and does half damage (half the notes must land) |
 
 A stunned enemy can't be stunned again until it has attacked once. Heals and
@@ -136,14 +137,14 @@ red tag over its first note tells you what is coming:
 | --- | --- | --- |
 | **Mumblemoth** | Breeze | Flutter: two quick taps in one lane |
 | **Static Slug** | Boom | Crackle: two hits between the beats |
-| **Tremble Wisp** | Twang | Shiver: three hits inside one beat |
+| **Tremble Wisp** | Twang | Shiver: three hits in a row |
 | **Mute Golem** | Boom | Slam: one long hold, very heavy |
 | **Kettle** | Boom | Drum Roll: speeds up |
 | **Reed** | Breeze | Swirl: left, right, left, right |
 | **Chime** | Twang | Ding-Dong: a fake, then the real one |
 | **Brio** | Twang | Long Bow: two holds |
-| **Tamba** | Boom | Shake: off the grid |
-| **Mira** | Breeze | Blare: one, then two late |
+| **Tamba** | Boom | Shake: short, long, short |
+| **Mira** | Breeze | Blare: one, then two |
 | **Aria** | Breeze | Trill: quick swaps |
 | **Baton** | Twang | Count-In: skip two, hit two |
 | **Lady Lull** (boss) | starts Twang, shifts after every attack | Feint: real hits mixed with fakes |

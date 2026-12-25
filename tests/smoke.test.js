@@ -756,7 +756,7 @@ test('custom battle: pick a band, then 1 to 3 opponents, then fight', function (
   html = h.els.screen.innerHTML;
   // Every foe is on offer with its element and attack style.
   ['Mumblemoth', 'Static Slug', 'Tremble Wisp', 'Mute Golem', 'Lady Lull', 'Boom', 'Twang', 'Breeze',
-    'double tap', 'between beats', 'three quick', 'hold it!', 'skip the grey ones'].forEach(function (t) {
+    'double tap', 'between beats', 'three in a row', 'hold it!', 'skip the grey ones'].forEach(function (t) {
     assert.ok(html.indexOf(t) >= 0, t);
   });
   assert.deepEqual(Array.from(h.game.foes), ['moth', 'slug']); // default lineup

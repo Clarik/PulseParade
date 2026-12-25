@@ -523,17 +523,17 @@ test('enemy phrase: each enemy plays its own pattern, one after another', functi
   assert.equal(notes[0].heroId, notes[1].heroId);
 });
 
-test('golem slams with a hold, wisp plays triplets, Lady Lull feints', function () {
+test('golem slams with a hold, wisp hits three in a row, Lady Lull feints', function () {
   var s = C.newGame(2);
   s.enemies = [{ uid: 'golem0', type: 'golem', hp: 10, maxHp: 10 }, { uid: 'wisp1', type: 'wisp', hp: 10, maxHp: 10 },
     { uid: 'lull2', type: 'lull', hp: 10, maxHp: 10 }];
   var notes = C.buildEnemyPhrase(calm(s));
   assert.equal(notes[0].hold, 2);
   // Each attack waits for the next half-bar: slam ends on beat 2, so the
-  // triplet starts on 4, and Lull's feint on 6.
+  // wisp starts on 4, and Lull's feint on 6.
   assert.ok(Math.abs(notes[1].beat - 4) < 1e-9);
-  assert.ok(Math.abs(notes[2].beat - (4 + 1 / 3)) < 1e-9);
-  assert.ok(Math.abs(notes[3].beat - (4 + 2 / 3)) < 1e-9);
+  assert.ok(Math.abs(notes[2].beat - 4.5) < 1e-9);
+  assert.ok(Math.abs(notes[3].beat - 5) < 1e-9);
   var lull = notes.filter(function (n) { return n.attacker === 'lull2'; });
   assert.equal(lull[0].beat, 6);
   assert.equal(lull.filter(function (n) { return n.decoy; }).length, 2);
@@ -945,26 +945,67 @@ test('every foe attack in a turn starts on a half-bar of the music', function ()
   assert.ok(attacks > 300);
 });
 
-test('charts stay readable: on a 16th or triplet grid, no chords, no note inside its own lane\'s hold', function () {
+// Every chart a player can meet: hero moves, and the foes' own attacks.
+function charts() {
+  var all = [];
   C.ROSTER.forEach(function (id) {
-    Object.keys(C.HEROES[id].skills).forEach(function (key) {
-      var name = id + ' ' + key;
-      var pat = C.HEROES[id].skills[key].pattern.slice().sort(function (a, b) { return a.beat - b.beat; });
-      pat.forEach(function (p, i) {
-        var q = p.beat * 4, t = p.beat * 3;
-        assert.ok(Math.abs(q - Math.round(q)) < 1e-9 || Math.abs(t - Math.round(t)) < 1e-9, name + ' off the grid at ' + p.beat);
-        assert.ok(p.beat + (p.hold || 0) <= 5, name + ' runs past five beats');
-        if (i > 0) assert.ok(p.beat - pat[i - 1].beat >= 0.25 - 1e-9, name + ' notes closer than a 16th at ' + p.beat);
-        pat.forEach(function (o) {
-          if (o === p || !o.hold || o.lane !== p.lane) return;
-          assert.ok(p.beat < o.beat || p.beat >= o.beat + o.hold, name + ' note inside a hold at ' + p.beat);
-        });
+    C.SKILL_KEYS.forEach(function (key) { all.push({ name: id + ' ' + key, key: key, pattern: C.HEROES[id].skills[key].pattern }); });
+  });
+  Object.keys(C.ENEMIES).forEach(function (id) {
+    all.push({ name: 'foe ' + id, key: 'foe', pattern: C.ENEMIES[id].attack.pattern });
+    if (C.ENEMIES[id].phase2) all.push({ name: 'foe ' + id + ' 2', key: 'foe', pattern: C.ENEMIES[id].phase2.attack.pattern });
+  });
+  return all;
+}
+
+test('charts sit on the song\'s beat: eighths, and a sixteenth only as a step into the next beat', function () {
+  charts().forEach(function (c) {
+    var pat = c.pattern.slice().sort(function (a, b) { return a.beat - b.beat; });
+    var on = 0;
+    pat.forEach(function (p, i) {
+      var part = p.beat % 1;
+      if (part === 0) on++;
+      assert.ok(part === 0 || part === 0.5 || part === 0.75, c.name + ' is off the beat at ' + p.beat);
+      if (part === 0.75) {
+        assert.ok(c.key === 'skill2' || c.key === 'ult' || c.key === 'foe', c.name + ' is too quick');
+        assert.ok(pat[i + 1] && pat[i + 1].beat === p.beat + 0.25, c.name + ': the quick note at ' + p.beat + ' leads nowhere');
+      }
+    });
+    if (c.key !== 'foe') {
+      assert.equal(pat[0].beat, 0, c.name + ' starts on the bar');
+      assert.ok(on / pat.length >= 0.4, c.name + ' has few notes on the beat: ' + on + ' of ' + pat.length);
+    }
+  });
+});
+
+test('F goes with the kick and J with the snare, more often than not', function () {
+  var right = 0, all = 0;
+  charts().forEach(function (c) {
+    if (c.key === 'foe') return;
+    c.pattern.forEach(function (p) {
+      if (p.beat % 1) return;
+      all++;
+      if ((p.beat % 2 === 0) === (p.lane === 'L')) right++;
+    });
+  });
+  assert.ok(right / all > 0.6, right + ' of ' + all);
+});
+
+test('charts stay readable: no chords, no note inside its own lane\'s hold, two bars at most', function () {
+  charts().forEach(function (c) {
+    var pat = c.pattern.slice().sort(function (a, b) { return a.beat - b.beat; });
+    pat.forEach(function (p, i) {
+      assert.ok(p.beat + (p.hold || 0) <= (c.key === 'basic' || c.key === 'skill1' ? 5 : 8), c.name + ' is too long');
+      if (i > 0) assert.ok(p.beat - pat[i - 1].beat >= 0.25, c.name + ' notes too close at ' + p.beat);
+      pat.forEach(function (o) {
+        if (o === p || !o.hold || o.lane !== p.lane) return;
+        assert.ok(p.beat < o.beat || p.beat >= o.beat + o.hold, c.name + ' note inside a hold at ' + p.beat);
       });
     });
   });
 });
 
-test('Skill 2 and the Ultimate are harder than the Basic: more notes and 16ths or triplets', function () {
+test('Skill 2 and the Ultimate are harder than the Basic: more notes, and quick ones', function () {
   function real(sk) { return sk.pattern.filter(function (p) { return !p.decoy; }).length; }
   function quick(sk) {
     return sk.pattern.some(function (p) { var e = p.beat * 2; return Math.abs(e - Math.round(e)) > 1e-9; });
@@ -973,7 +1014,7 @@ test('Skill 2 and the Ultimate are harder than the Basic: more notes and 16ths o
     var k = C.HEROES[id].skills;
     ['skill2', 'ult'].forEach(function (key) {
       assert.ok(real(k[key]) > real(k.basic), id + ' ' + key + ' should have more notes than its basic');
-      assert.ok(quick(k[key]), id + ' ' + key + ' should have 16ths or triplets');
+      assert.ok(quick(k[key]), id + ' ' + key + ' should have quick notes');
     });
   });
 });

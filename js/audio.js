@@ -93,7 +93,7 @@
     baton: { type: 'triangle', vol: 0.34, decay: 0.55, bell: 2 },
     moth: { type: 'sine', vol: 0.14, sustain: 0.7, detune: 6 },
     slug: { type: 'square', vol: 0.28, filter: 1600, decay: 0.3 },
-    wisp: { type: 'sine', vol: 0.24, decay: 0.5, bell: 3 },
+    wisp: { type: 'sine', vol: 0.28, decay: 0.5, bell: 3 },
     golem: { type: 'sawtooth', vol: 0.2, filter: 1000, sustain: 0.7, detune: 8, oct: -12 },
     foe: { type: 'square', vol: 0.12, filter: 1100, sustain: 0.5, detune: 9 },
     // The band behind you, playing the melody while you choose.
@@ -105,8 +105,8 @@
   var LIFTS = {
     basic: {},
     skill1: { open: true },                          // open hats between the beats
-    skill2: { fast: true },                          // sixteenth hats
-    ult: { fast: true, open: true, crash: true, wide: true }, // all of it, a crash and higher chords
+    skill2: { open: true },
+    ult: { open: true, crash: true, wide: true },    // and a crash and higher chords
     foe: {}
   };
 
@@ -127,7 +127,7 @@
     this.song = SONGS[0];
     this.levels = { music: 0.8, sfx: 0.9, muted: false };
     this.room = null; // reverb for the tune and the chords, if the browser has one
-    this.parts = []; // phrases: { step0, steps, slot } on the step grid
+    this.parts = []; // phrases: { step0, steps, slot, quick } on the step grid
   }
 
   // Must be called from a click or key press (browsers block audio before that).
@@ -292,13 +292,14 @@
   // A phrase takes the melody for `bars` bars from time `from` (a bar line):
   // the band's own melody rests, the player's notes are the melody
   // (playTune), and the slot's lift comes on top. The song goes on under it.
-  Music.prototype.playPart = function (slot, from, bars) {
+  // `quick`: the chart has sixteenths, so the hats double up under them.
+  Music.prototype.playPart = function (slot, from, bars, quick) {
     var step0 = Math.round((from - this.origin) / (this.secondsPerBeat() / 4));
     var keep = this.step - 64;
     this.parts = this.parts.filter(function (p) { return p.step0 + p.steps > keep && p.step0 < step0; });
     // A new phrase cuts short any still running at its start.
     this.parts.forEach(function (p) { p.steps = Math.min(p.steps, step0 - p.step0); });
-    this.parts.push({ step0: step0, steps: bars * 16, slot: slot });
+    this.parts.push({ step0: step0, steps: bars * 16, slot: slot, quick: !!quick });
   };
 
   // The song's bar at a step, counted from its start.
@@ -366,7 +367,7 @@
     var lift = LIFTS[part.slot] || LIFTS.basic, s = step % 16;
     if (lift.crash && step === part.step0) this.noiseHit(t, 0.2, 1.4, 'highpass', 5000);
     if (lift.open && s % 4 === 2) this.noiseHit(t, 0.08, 0.14, 'highpass', 6000);
-    if (lift.fast && s % 2) this.hat(t, 0.07);
+    if (part.quick && s % 2) this.hat(t, 0.07);
     if (lift.wide && s === 0) this.pad(voicing.map(function (m) { return m + 12; }), t, this.secondsPerBeat() * 3.8);
   };
 
