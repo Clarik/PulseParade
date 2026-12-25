@@ -69,9 +69,10 @@ under each thumb. While you pick a move, the menu takes their place.
    - Miss: nothing, and your combo resets
    - Combo adds +3% per note in a row, up to +30%.
    - Notes sit on the song's own beat: F more often with the kick, J with
-     the snare, and the ones between with the hats. Basic and Skill 1 last a bar.
-     Skill 2 and the Ultimate go on for up to two, with a quick extra note
-     into a beat here and there, so they are the hardest to land.
+     the snare, and the ones between with the hats. Basic keeps both keys
+     busy for a bar (7 to 9 notes). Skill 1 goes on a little longer with a
+     quick extra note into a beat, and Skill 2 and the Ultimate for up to two
+     bars with more of them, so they are the hardest to land.
    - The song never stops. Its drums, bass and chords play on from the start
      of a fight to the end, through your moves and the foes' turn. Every song
      has the same basic beat (kick on 1 and 3, snare on 2 and 4), and a move
@@ -117,15 +118,15 @@ under each thumb. While you pick a move, the menu takes their place.
 | **Kettle**, drummer, 120 HP | Boom | Thump: one enemy | Rumble: all enemies | Thunder Roll: one enemy, big | Earthshaker: all enemies, and if half the notes land every enemy's next attack is 40% softer |
 | **Reed**, piper, 95 HP | Breeze | Gust Trill: all enemies | Piercing Whistle: one enemy | Echo Storm: all enemies | Hurricane Reel: all enemies, and every enemy takes it as Strong |
 | **Chime**, bell keeper, 100 HP | Twang | Ding: one enemy | Little Peal: small band heal | Soothing Peal: band heal | Sanctuary Bells: band heal, then more healing at the start of your next two turns |
-| **Brio**, fiddler, 105 HP | Twang | Long Bow: two held notes | Pizzicato: quick plucks | Crescendo: +16% power per hit in a row | Grand Cadenza: +22% per hit in a row |
+| **Brio**, fiddler, 105 HP | Twang | Long Bow: two held notes, tapping with the other hand | Pizzicato: quick plucks | Crescendo: +16% power per hit in a row | Grand Cadenza: +22% per hit in a row |
 | **Tamba**, tambourinist, 125 HP | Boom | Jingle: one enemy | Jangle Guard: small shields | Shake Shield: shields soak hits until your next turn | Mirror Shake: shields that hit the attacker back |
 | **Mira**, horn player, 110 HP | Breeze | Blare: one enemy | Fanfare: all enemies | Stagger Blast: all Great or better stuns one enemy | Sonic Boom: all enemies, all Great or better stuns them all |
 | **Aria**, singer, 100 HP | Breeze | Hum: one enemy | Soft Verse: heal one bandmate | Mending Song: big heal on one bandmate | Curtain Call: heal one bandmate, or bring a fallen one back |
 | **Baton**, conductor, 115 HP | Twang | Baton Tap: one enemy | Cue: one bandmate's next attack +20% (all Good) to +50% (all Perfect) | Sharp Cutoff: one enemy | Da Capo: everyone else who has played this turn plays again (half the notes must land) |
 | **Mumblemoth**, duster, 105 HP | Breeze | Flutter: one enemy | Itchy Dust: one enemy, and sleepy dust that hurts it for 3 turns | Dust Cloud: all enemies, a little dust each | Lullaby Swarm: all enemies, heavy dust |
 | **Static Slug**, charger, 130 HP | Boom | Crackle: off-beat hits | Static Build: weak hits that earn up to 3 Sparks | Jolt: all enemies | Overload: one enemy, +50% power for every Spark left after paying, and spends them all |
-| **Tremble Wisp**, flurry, 100 HP | Twang | Shiver: nine notes in a row | Cold Flicker: all enemies | Rattle Run: one enemy, long run | Shatter: one enemy, +5% per note of your combo (up to 30) |
-| **Mute Golem**, wall, 150 HP | Boom | Slam: hold, then a heavy hit | Pebble Toss: one enemy | Quake Step: all enemies | Stone Wall: until your next turn every enemy attack aims at the Golem and does half damage (half the notes must land) |
+| **Tremble Wisp**, flurry, 100 HP | Twang | Shiver: nine notes without a gap | Cold Flicker: all enemies | Rattle Run: one enemy, long run | Shatter: one enemy, +5% per note of your combo (up to 30) |
+| **Mute Golem**, wall, 150 HP | Boom | Slam: a long hold with hits around it | Pebble Toss: one enemy | Quake Step: all enemies | Stone Wall: until your next turn every enemy attack aims at the Golem and does half damage (half the notes must land) |
 
 A stunned enemy can't be stunned again until it has attacked once. Heals and
 cues can't pick a fallen bandmate; only Aria's ultimate brings one back.

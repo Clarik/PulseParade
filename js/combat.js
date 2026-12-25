@@ -70,7 +70,7 @@
   // Every song has a kick on beats 0 and 2 of a bar, a snare on 1 and 3 and
   // hats on the half beats, so charts keep to those: F more often with the
   // kick, J with the snare. A quarter beat (".75") only as a quick step into the next
-  // beat, in Skill 2 and the Ultimate.
+  // beat, never in a Basic. More notes in a move means less power for each.
   function P(str) {
     return str.split(' ').map(function (tok) {
       var m = /^([\d.]+)(?:\/(\d+))?([LR])(?::([\d.]+))?(x)?$/.exec(tok);
@@ -106,8 +106,8 @@
     kettle: {
       name: 'Kettle', tag: 'Big hits', role: 'Drummer', maxHp: 120, color: '#e8843c', element: 'boom',
       skills: {
-        basic: S('Thump', 'hit', 'one', 6.7, 0, '0L 0.5L 1R 2L 2.5L 3R'),
-        skill1: S('Rumble', 'hit', 'all', 3.4, 1, '0L 1R 1.5L 2L 2.5L 3R 3.5R'),
+        basic: S('Thump', 'hit', 'one', 5, 0, '0L 0.5L 1R 1.5L 2L 2.5L 3R 3.5R'),
+        skill1: S('Rumble', 'hit', 'all', 2.6, 1, '0L 0.5L 1R 1.5R 2L 2.75L 3R 4L 5R'),
         skill2: S('Thunder Roll', 'hit', 'one', 8.7, 2, '0L 0.5L 1R 1.75R 2L 2.5L 3R 4L 4.5L 5R 6L'),
         ult: S('Earthshaker', 'hit', 'all', 6.4, 4, '0L 0.5L 1R 1.5R 2L 2.75R 3L 4L 4.5L 5R 6L:2', { weaken: 0.4 })
       }
@@ -115,8 +115,8 @@
     reed: {
       name: 'Reed', tag: 'Hits everyone', role: 'Piper', maxHp: 95, color: '#4fb39a', element: 'breeze',
       skills: {
-        basic: S('Gust Trill', 'hit', 'all', 4.3, 0, '0R 0.5R 1L 1.5L 2R 3L 3.5R'),
-        skill1: S('Piercing Whistle', 'hit', 'one', 7.8, 1, '0L 1R 1.5R:1 3L 3.5L'),
+        basic: S('Gust Trill', 'hit', 'all', 3.7, 0, '0R 0.5L 1L 1.5R 2R 2.5L 3L 4R'),
+        skill1: S('Piercing Whistle', 'hit', 'one', 4.2, 1, '0L 0.5L 1R 1.5R:1 2L 3L 3.75L 4R 5L'),
         skill2: S('Echo Storm', 'hit', 'all', 6.4, 2, '0L 0.5R 1L 1.5R 2L 2.75R 3L 4R 5L 6R'),
         ult: S('Hurricane Reel', 'hit', 'all', 6.5, 4, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.75L 4R 5L 6R:2', { gale: true })
       }
@@ -124,17 +124,17 @@
     chime: {
       name: 'Chime', tag: 'Heals the band', role: 'Bell keeper', maxHp: 100, color: '#b57ee0', element: 'twang',
       skills: {
-        basic: S('Ding', 'hit', 'one', 4.7, 0, '0L 1R 1.5L 2R 3L 3.5R'),
-        skill1: S('Little Peal', 'heal', 'all', 2, 1, '0L 0.5R 1L 2R 2.5L 3R'),
-        skill2: S('Soothing Peal', 'heal', 'all', 3.8, 2, '0L 1R 1.5L 2R 2.75L 3R 4L 5R'),
+        basic: S('Ding', 'hit', 'one', 3.4, 0, '0L 1R 1.5L 2L 2.5R 3R 3.5L 4L'),
+        skill1: S('Little Peal', 'heal', 'all', 1.3, 1, '0L 0.5R 1R 1.5L 2L 2.75L 3R 4L 5R'),
+        skill2: S('Soothing Peal', 'heal', 'all', 3, 2, '0L 0.5R 1R 1.5L 2R 2.75L 3R 4L 4.75L 5R'),
         ult: S('Sanctuary Bells', 'heal', 'all', 4.2, 4, '0L 0.5R 1L 2L:1 2.5R 3.5R 4L 4.75R 5L 6R', { regen: 2, regenPower: 7 })
       }
     },
     brio: {
       name: 'Brio', tag: 'Building combos', role: 'Fiddler', maxHp: 105, color: '#d9534f', element: 'twang',
       skills: {
-        basic: S('Long Bow', 'hit', 'one', 10, 0, '0L:1 1.5R 2R:1 3.5L'),
-        skill1: S('Pizzicato', 'hit', 'one', 5.3, 1, '0L 0.5R 1L 1.5R 2L 2.5R 3L 3.5R'),
+        basic: S('Long Bow', 'hit', 'one', 5.6, 0, '0L:1 0.5R 1.5R 2R:1 2.5L 3.5L 4R'),
+        skill1: S('Pizzicato', 'hit', 'one', 4.7, 1, '0L 0.5R 1L 1.5R 2L 2.5R 3L 3.75L 4R'),
         skill2: S('Crescendo', 'hit', 'one', 4.7, 2, '0L 0.5R 1L 1.5R 2L 2.5R 3L 3.75R 4L 4.5R 5L 6R', { ramp: 0.16 }),
         ult: S('Grand Cadenza', 'hit', 'one', 5.1, 4, '0L 0.5R 1L 1.75R 2L 2.5R 3L 3.75R 4L 4.5R 5L 5.5R 6L 7R:1', { ramp: 0.22 })
       }
@@ -142,8 +142,8 @@
     tamba: {
       name: 'Tamba', tag: 'Shields the band', role: 'Tambourinist', maxHp: 125, color: '#d4b23a', element: 'boom',
       skills: {
-        basic: S('Jingle', 'hit', 'one', 5.8, 0, '0L 0.5R 1R 2L 2.5R 3R'),
-        skill1: S('Jangle Guard', 'shield', 'all', 2, 1, '0L 0.5R 1L 2R 3L 3.5R'),
+        basic: S('Jingle', 'hit', 'one', 4.3, 0, '0L 0.5R 1L 1.5R 2L 3R 3.5R 4L'),
+        skill1: S('Jangle Guard', 'shield', 'all', 1.3, 1, '0L 0.5R 1R 2L 3R 3.5L 3.75R 4L 5R'),
         skill2: S('Shake Shield', 'shield', 'all', 4.2, 2, '0L 0.5L 1R 1.5R 2L 2.75R 3L 4R 5L 6R'),
         ult: S('Mirror Shake', 'shield', 'all', 5.3, 4, '0L 0.5R 1L 1.5R 2L 2.75R 3L 3.5R 4L 4.75R 5L 6R', { reflect: true })
       }
@@ -151,26 +151,26 @@
     mira: {
       name: 'Mira', tag: 'Stuns foes', role: 'Horn player', maxHp: 110, color: '#5fa8d3', element: 'breeze',
       skills: {
-        basic: S('Blare', 'hit', 'one', 6, 0, '0L 1R 1.5R 2L 3R 3.5R'),
-        skill1: S('Fanfare', 'hit', 'all', 2.9, 1, '0R 0.5L 1R 1.5L 2R 3L 3.5R'),
-        skill2: S('Stagger Blast', 'hit', 'one', 4.5, 2, '0R 0.5R 1L 2R 2.75L 3R 4L 5R:1', { stun: 'one' }),
+        basic: S('Blare', 'hit', 'one', 4.5, 0, '0L 0.5L 1R 2L 2.5L 3R 3.5R 4L'),
+        skill1: S('Fanfare', 'hit', 'all', 2.3, 1, '0L 0.5R 1L 1.5R 2L 2.75L 3R 3.5R 4L'),
+        skill2: S('Stagger Blast', 'hit', 'one', 4, 2, '0L 0.5R 1R 2L 2.5R 2.75L 3R 4L 5R:1', { stun: 'one' }),
         ult: S('Sonic Boom', 'hit', 'all', 5.6, 4, '0L 0.5L 1R 1.5R 2L 2.75R 3L 4R 5L 6R:2', { stun: 'all' })
       }
     },
     aria: {
       name: 'Aria', tag: 'Heals and revives', role: 'Singer', maxHp: 100, color: '#e87fb0', element: 'breeze',
       skills: {
-        basic: S('Hum', 'hit', 'one', 5.8, 0, '0R 0.5L 1R 2L 2.5R 3R'),
-        skill1: S('Soft Verse', 'heal', 'ally', 4.7, 1, '0L 1R 1.5L 2R 2.5L 3R'),
-        skill2: S('Mending Song', 'heal', 'ally', 6.9, 2, '0L:1 0.5R 1.5R 2L:1 2.5R 3.75R 4L'),
+        basic: S('Hum', 'hit', 'one', 4.3, 0, '0R 1L 1.5L 2R 2.5L 3R 3.5L 4R'),
+        skill1: S('Soft Verse', 'heal', 'ally', 3.2, 1, '0L 1R 1.5L 2L 2.5R 3R 3.75R 4L 5R'),
+        skill2: S('Mending Song', 'heal', 'ally', 5.4, 2, '0L:1 0.5R 1.5R 2L:1 2.5R 3.75R 4L 5R 6L'),
         ult: S('Curtain Call', 'heal', 'ally', 7.6, 4, '0L 0.5R 1L 1.5R 2L 3R 3.5L 3.75R 4L 5R 6L', { revive: true })
       }
     },
     baton: {
       name: 'Baton', tag: 'Powers up allies', role: 'Conductor', maxHp: 115, color: '#c7c7d6', element: 'twang',
       skills: {
-        basic: S('Baton Tap', 'hit', 'one', 6.7, 0, '0R 0.5L 1R 2R 2.5L 3L'),
-        skill1: S('Cue', 'buff', 'ally', 0, 1, '0L 1R 2L 2.5R 3L 3.5R'),
+        basic: S('Baton Tap', 'hit', 'one', 5, 0, '0L 0.5R 1R 2L 2.5R 3R 3.5L 4L'),
+        skill1: S('Cue', 'buff', 'ally', 0, 1, '0L 0.5R 1R 2L 2.5R 2.75L 3R 4L 5R'),
         skill2: S('Sharp Cutoff', 'hit', 'one', 7.3, 2, '0L 0.5R 1L 2R 2.75L 3R 4L 5R 6L'),
         ult: S('Da Capo', 'encore', 'all', 0, 4, '0L 0.5L 1R 2L 2.5L 3R 3.75L 4R 4.5R 5L 6R')
       }
@@ -180,8 +180,8 @@
   HEROES.moth = {
     name: 'Mumblemoth', tag: 'Poison over time', role: 'Duster', maxHp: 105, color: '#7d8bb0', element: 'breeze', creature: true,
     skills: {
-      basic: S('Flutter', 'hit', 'one', 6.9, 0, '0L 0.5L 1R 1.5R 2L 2.5R 3R'),
-      skill1: S('Itchy Dust', 'hit', 'one', 3.3, 1, '0L 0.5R 1R 2L 3R 3.5L', { poison: 7 }),
+      basic: S('Flutter', 'hit', 'one', 5.9, 0, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.5R'),
+      skill1: S('Itchy Dust', 'hit', 'one', 2.2, 1, '0L 0.5L 1R 2L 2.5L 3R 3.75R 4L 5R', { poison: 7 }),
       skill2: S('Dust Cloud', 'hit', 'all', 2, 2, '0L 0.5L 1R 1.5R 2L 2.75R 3L 4R 5L', { poison: 4 }),
       ult: S('Lullaby Swarm', 'hit', 'all', 3.7, 4, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.75L 4R 4.5R 5L 5.5L 6R', { poison: 12 })
     }
@@ -189,17 +189,17 @@
   HEROES.slug = {
     name: 'Static Slug', tag: 'Builds Sparks', role: 'Charger', maxHp: 130, color: '#8fae5a', element: 'boom', creature: true,
     skills: {
-      basic: S('Crackle', 'hit', 'one', 8, 0, '0L 1.5R 2R 2.5L 3.5R'),
-      skill1: S('Static Build', 'hit', 'one', 3.4, 1, '0L 0.5R 1L 1.5R 2.5L 3R 3.5L', { gain: 3 }),
-      skill2: S('Jolt', 'hit', 'all', 3.8, 2, '0L 0.5R 1.5L 2R 2.75L 3R 4.5L 5R'),
+      basic: S('Crackle', 'hit', 'one', 4.9, 0, '0L 0.5R 1.5L 2R 2.5L 3R 3.5L 4R'),
+      skill1: S('Static Build', 'hit', 'one', 2.6, 1, '0L 0.5R 1.5L 2R 2.75R 3L 3.5R 4L 5R', { gain: 3 }),
+      skill2: S('Jolt', 'hit', 'all', 2.9, 2, '0L 0.5R 1.5L 2R 2.75L 3R 3.5L 4R 5.5L 6R'),
       ult: S('Overload', 'hit', 'one', 5.7, 4, '0L 0.5R 1.5L 2R 2.5L 3R 3.75L 4R 4.5L 5.5R 6L', { overload: 0.5 })
     }
   };
   HEROES.wisp = {
     name: 'Tremble Wisp', tag: 'Combo burst', role: 'Flurry', maxHp: 100, color: '#8fd3e0', element: 'twang', creature: true,
     skills: {
-      basic: S('Shiver', 'hit', 'one', 5, 0, '0L 0.5L 1R 1.5R 2L 2.5L 3R 3.5R 4L'),
-      skill1: S('Cold Flicker', 'hit', 'all', 2.3, 1, '0L 0.5R 1L 1.5L 2R 2.5L 3R 4L'),
+      basic: S('Shiver', 'hit', 'one', 5, 0, '0L 0.5R 1R 1.5L 2L 2.5R 3L 3.5R 4L'),
+      skill1: S('Cold Flicker', 'hit', 'all', 1.7, 1, '0L 0.5R 1L 1.5L 2R 2.75R 3L 3.5R 4L 5R'),
       skill2: S('Rattle Run', 'hit', 'one', 5, 2, '0L 0.5L 0.75R 1L 1.5R 2L 2.5L 2.75R 3L 3.5R 4L 5R'),
       ult: S('Shatter', 'hit', 'one', 4.6, 4, '0L 0.5R 0.75L 1R 1.5L 2R 2.5L 2.75R 3L 4R 4.5L 5R 6L:2', { burst: 0.05 })
     }
@@ -207,9 +207,9 @@
   HEROES.golem = {
     name: 'Mute Golem', tag: 'Tank, draws attacks', role: 'Wall', maxHp: 150, color: '#8a8378', element: 'boom', creature: true,
     skills: {
-      basic: S('Slam', 'hit', 'one', 13.3, 0, '0L:2 1R 3R'),
-      skill1: S('Pebble Toss', 'hit', 'one', 5.3, 1, '0L 1R 2L 2.5L 3R 3.5R'),
-      skill2: S('Quake Step', 'hit', 'all', 4, 2, '0L:1 0.5R 2L:1 2.5R 3R 3.75R 4L'),
+      basic: S('Slam', 'hit', 'one', 5.6, 0, '0L:2 1R 1.5R 2.5L 3R 3.5L 4L'),
+      skill1: S('Pebble Toss', 'hit', 'one', 3.9, 1, '0L 1R 1.5L 2L 2.75L 3R 4L 5R'),
+      skill2: S('Quake Step', 'hit', 'all', 3.1, 2, '0L:1 0.5R 1R 2L:1 2.5R 3R 3.75R 4L 5R'),
       ult: S('Stone Wall', 'taunt', 'self', 0, 4, '0L:1 0.5R 1.5R 2L:1 2.5R 3.5R 4L 4.75R 5L 6R', { guard: 0.5 })
     }
   };

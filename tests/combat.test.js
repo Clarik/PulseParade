@@ -967,7 +967,7 @@ test('charts sit on the song\'s beat: eighths, and a sixteenth only as a step in
       if (part === 0) on++;
       assert.ok(part === 0 || part === 0.5 || part === 0.75, c.name + ' is off the beat at ' + p.beat);
       if (part === 0.75) {
-        assert.ok(c.key === 'skill2' || c.key === 'ult' || c.key === 'foe', c.name + ' is too quick');
+        assert.ok(c.key !== 'basic', c.name + ' is too quick');
         assert.ok(pat[i + 1] && pat[i + 1].beat === p.beat + 0.25, c.name + ': the quick note at ' + p.beat + ' leads nowhere');
       }
     });
@@ -1001,6 +1001,21 @@ test('charts stay readable: no chords, no note inside its own lane\'s hold, two 
         if (o === p || !o.hold || o.lane !== p.lane) return;
         assert.ok(p.beat < o.beat || p.beat >= o.beat + o.hold, c.name + ' note inside a hold at ' + p.beat);
       });
+    });
+  });
+});
+
+test('the cheap moves keep you busy: a Basic has at least 7 notes, a Skill 1 at least 8 and a quick one', function () {
+  C.ROSTER.forEach(function (id) {
+    var k = C.HEROES[id].skills;
+    assert.ok(k.basic.pattern.length >= 7, id + ' basic');
+    assert.ok(k.skill1.pattern.length >= 8 && k.skill1.pattern.length > k.basic.pattern.length, id + ' skill1');
+    assert.ok(k.skill1.pattern.some(function (p) { return p.beat % 1 === 0.75; }), id + ' skill1 has a quick note');
+    // Both hands work, and no key more than three times in a row.
+    ['basic', 'skill1'].forEach(function (key) {
+      var lanes = k[key].pattern.map(function (p) { return p.lane; }).join('');
+      assert.ok(!/LLLL|RRRR/.test(lanes), id + ' ' + key + ' ' + lanes);
+      assert.ok(Math.min(lanes.split('L').length, lanes.split('R').length) - 1 >= 3, id + ' ' + key + ' uses one hand');
     });
   });
 });
