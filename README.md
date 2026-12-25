@@ -14,10 +14,12 @@ The title screen has two ways to play:
 
 - **Campaign**: pick 3 of the 12 heroes (click, or keys 1-9, 0, - and =),
   then March! through five waves and the boss.
-  It is saved in the browser each time you clear a wave: **Continue** on the
-  title screen goes on from there with the same band and health (after a
-  defeat, with a fresh band, like Retry). A saved campaign stays until you
-  win it or a new one clears its first wave.
+  It is saved in the browser after every move: **Continue** on the title
+  screen goes on from that very turn, with the same band, health and Sparks
+  (after a defeat, from the start of the wave with a fresh band, like Retry).
+  If the page reloads in the middle of a skill, the skill was not used: its
+  Sparks are back and you can play it again. A saved campaign stays until you
+  win it or make the first move of a new one.
 - **Custom battle**: pick your band, then pick 1 to 3 opponents from any of
   the 12 characters or the boss (one boss at most). Each card shows the
   foe's element and attack style. **Random** picks a lineup for you. It is one fight;

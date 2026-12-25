@@ -1073,6 +1073,63 @@ test('a cleared wave is saved; Continue in a new tab goes on from the next one',
   assert.equal(h2.store[RUN], undefined);
 });
 
+// Both a skill that pays Sparks back and one that only costs them.
+['w', 'r'].forEach(function (key) {
+  test('a reload in the middle of a skill (' + key + ') gives its Sparks back, and it can be played again', function () {
+    var h = boot();
+    h.api.actions.start(); // the first wave: nothing has been cleared yet
+    h.key('q'); h.playPhrase(0); h.wait(0.5);
+    h.key('q'); h.playPhrase(0); h.wait(0.5);
+    var s = h.game.state, before = s.sparks, hero = h.game.heroId;
+    var foes = s.enemies.map(function (e) { return e.hp; });
+    assert.equal(before, 6);
+    h.key(key);
+    var cost = require('../js/combat.js').HEROES[hero].skills[key === 'w' ? 'skill1' : 'ult'].cost;
+    assert.equal(s.sparks, before - cost);
+    h.advanceTo(h.game.phrase.notes[0].time);
+    h.press(h.game.phrase.notes[0].lane);
+    var h2 = boot(h.store); // the page reloads right here
+    h2.api.actions['continue']();
+    assert.equal(h2.game.mode, 'choose');
+    assert.equal(h2.game.state.sparks, before);
+    assert.equal(h2.game.heroId, hero);
+    assert.deepEqual(Array.from(h2.game.state.enemies, function (e) { return e.hp; }), Array.from(foes));
+    h2.key(key);
+    assert.equal(h2.game.mode, 'phrase');
+    h2.playPhrase(0);
+    assert.equal(h2.game.state.sparks, key === 'w' ? 6 : before - cost);
+  });
+});
+
+test('a reload in the foes\' turn plays that turn, with the band as it was', function () {
+  var h = boot();
+  h.api.actions.start();
+  for (var i = 0; i < 200 && !(h.game.phrase && h.game.phrase.kind === 'enemy'); i++) {
+    if (h.game.mode === 'choose') h.key('q');
+    else if (h.game.mode === 'phrase') h.playPhrase(null);
+    else h.wait(0.05);
+  }
+  var s = h.game.state;
+  assert.equal(h.game.phrase.kind, 'enemy');
+  var h2 = boot(h.store);
+  h2.api.actions['continue']();
+  assert.equal(h2.game.phrase.kind, 'enemy');
+  assert.equal(h2.game.state.sparks, s.sparks);
+  assert.deepEqual(Array.from(h2.game.state.enemies, function (e) { return e.hp; }), Array.from(s.enemies, function (e) { return e.hp; }));
+});
+
+test('a new campaign keeps the old save until its first move', function () {
+  var h = boot();
+  h.api.actions.start();
+  playUntil(h, 'waveclear');
+  h.api.actions.title();
+  var old = h.store[RUN];
+  h.api.actions.start();
+  assert.equal(h.store[RUN], old);
+  h.key('q');
+  assert.equal(JSON.parse(h.store[RUN]).wave, 0);
+});
+
 test('after a defeat Continue offers the same wave with a fresh band', function () {
   var h = boot();
   h.api.actions.start();

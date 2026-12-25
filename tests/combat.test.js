@@ -1037,8 +1037,75 @@ test('a saved run comes back as the start of the next wave, like nextWave', func
   assert.equal(back.stats.perfect, 12);
 });
 
+test('a fight can be saved at any point of it and comes back exactly the same', function () {
+  // Fight with a fixed, mixed set of grades and compare after every move.
+  var GRADES = ['perfect', 'great', 'miss', 'good', 'perfect', 'great', 'perfect'];
+  var MARKS = ['acted', 'satOut', 'stunned', 'stunImmune', 'shield', 'reflect', 'buff', 'regen', 'taunt', 'weak', 'poison', 'hp', 'element', 'phase'];
+  function view(s) {
+    function one(u) { var o = {}; MARKS.forEach(function (k) { o[k] = u[k] || 0; }); return o; }
+    return { wave: s.wave, sparks: s.sparks, foeSparks: s.foeSparks, combo: s.combo, best: s.bestCombo, stats: Object.assign({}, s.stats), heroes: s.heroes.map(one), foes: s.enemies.map(one) };
+  }
+  var checks = 0, seen = {};
+  function check(s) {
+    if (C.partyDown(s) || C.waveCleared(s)) { assert.equal(C.saveBattle(s), null); return; }
+    var back = C.loadRun(JSON.parse(JSON.stringify(C.saveBattle(s))), 1);
+    assert.ok(back, 'refused');
+    assert.deepEqual(view(back), view(s));
+    checks++;
+    s.heroes.concat(s.enemies).forEach(function (u) { MARKS.forEach(function (k) { if (u[k]) seen[k] = true; }); if (u.hp <= 0) seen.fallen = true; });
+  }
+  function play(s, notes, finish) {
+    notes.forEach(function (n, i) { n.grade = GRADES[(i + s.stats.great) % GRADES.length]; C.applyNote(s, n, n.grade); });
+    finish(s, notes);
+  }
+  for (var seed = 1; seed <= 24; seed++) {
+    var party = [0, 1, 2].map(function (i) { return C.ROSTER[(seed * 5 + i * (1 + seed % 3)) % 12]; });
+    if (!C.validParty(party)) continue;
+    var s = C.newGame(seed, party);
+    C.startWave(s, seed % C.WAVES.length);
+    for (var turn = 0; turn < 8 && !C.partyDown(s) && !C.waveCleared(s); turn++) {
+      s.sparks = C.SPARK_MAX;
+      C.readyHeroes(s).forEach(function (h, i) {
+        if (C.waveCleared(s) || h.hp <= 0) return;
+        check(s);
+        var key = C.SKILL_KEYS[(turn + i + seed) % 4];
+        if (!C.canUse(s, h.id, key)) key = 'basic';
+        play(s, C.beginHeroAction(s, h.id, key, C.livingEnemies(s)[0].uid, null) || [], C.finishHeroAction);
+      });
+      check(s);
+      if (C.waveCleared(s)) break;
+      C.beginEnemyTurn(s);
+      if (C.waveCleared(s)) break;
+      s.foeSparks = C.SPARK_MAX; // so they use every move they have
+      play(s, C.buildEnemyPhrase(s), C.finishEnemyPhrase);
+      if (turn % 3 === 1) s.heroes[2].stunned = true;
+      C.startPlayerTurn(s);
+      if (turn % 3 === 0 && !C.waveCleared(s)) C.livingEnemies(s)[0].stunned = true;
+      check(s);
+    }
+  }
+  assert.ok(checks > 200, 'only ' + checks);
+  MARKS.concat('fallen').forEach(function (k) { assert.ok(seen[k], 'never saw ' + k); });
+});
+
+test('a damaged fight in a save is refused', function () {
+  var good = JSON.stringify(C.saveBattle(C.newGame(1)));
+  assert.ok(C.loadRun(JSON.parse(good)));
+  [function (r) { r.battle = 5; }, function (r) { r.battle.combo = -1; }, function (r) { r.battle.foeSparks = 99; },
+    function (r) { r.battle.heroes.pop(); }, function (r) { r.battle.foes = null; }, function (r) { r.battle.foes.push({}); },
+    function (r) { r.battle.foes[0] = null; }, function (r) { r.battle.foes[0].hp = 1e6; }, function (r) { r.battle.foes[0].element = 'x'; },
+    function (r) { r.battle.heroes[0].shield = 'a'; }, function (r) { r.battle.heroes[0].buff = 50; },
+    function (r) { r.battle.heroes[1].poison = { amount: 5 }; }, function (r) { r.battle.heroes[1].regen = 7; },
+    function (r) { r.hp = [0, 0, 0]; }, function (r) { r.battle.foes.forEach(function (f) { f.hp = 0; }); }].forEach(function (spoil, i) {
+    var run = JSON.parse(good);
+    spoil(run);
+    assert.equal(C.loadRun(run), null, 'case ' + i);
+  });
+});
+
 test('custom battles and a won campaign are not saved', function () {
   assert.equal(C.saveRun(C.newGame(1, null, ['moth'])), null);
+  assert.equal(C.saveBattle(C.newGame(1, null, ['moth'])), null);
   var s = C.newGame(1);
   s.wave = BOSS_WAVE;
   assert.equal(C.saveRun(s), null);

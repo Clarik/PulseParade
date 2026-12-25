@@ -570,6 +570,64 @@
     };
   }
 
+  // The same in the middle of a fight, to go on with this very turn: also
+  // what has happened to each fighter. (null when the fight is decided.)
+  var MARKS = ['shield', 'reflect', 'buff', 'regen', 'taunt', 'weak', 'poison', 'stunned', 'stunImmune'];
+  function pickMarks(u, more) {
+    var out = {};
+    MARKS.concat(more).forEach(function (k) { if (u[k]) out[k] = u[k]; });
+    return out;
+  }
+
+  function saveBattle(state) {
+    if (state.custom || partyDown(state) || waveCleared(state)) return null;
+    return {
+      wave: state.wave, party: state.heroes.map(function (h) { return h.id; }),
+      hp: state.heroes.map(function (h) { return h.hp; }),
+      sparks: state.sparks, bestCombo: state.bestCombo, stats: state.stats,
+      battle: {
+        combo: state.combo, foeSparks: state.foeSparks,
+        heroes: state.heroes.map(function (h) { return pickMarks(h, ['acted', 'satOut']); }),
+        foes: state.enemies.map(function (e) { return pickMarks(e, ['hp', 'element', 'phase']); })
+      }
+    };
+  }
+
+  // Put saved marks back on a fresh fighter. False if they make no sense.
+  function putMarks(u, m) {
+    if (!m || typeof m !== 'object') return false;
+    function amount(k, max) { return m[k] === undefined || (typeof m[k] === 'number' && m[k] >= 0 && m[k] <= max); }
+    function ticking(k) { return m[k] === undefined || (!!m[k] && wholeUpTo(m[k].amount, 9999) && wholeUpTo(m[k].turns, 9)); }
+    if (!amount('shield', 9999) || !amount('buff', 1) || !amount('taunt', 1) || !amount('weak', 1) || !ticking('regen') || !ticking('poison')) return false;
+    ['shield', 'buff', 'taunt', 'weak'].forEach(function (k) { u[k] = m[k] || 0; });
+    ['regen', 'poison'].forEach(function (k) { u[k] = m[k] ? { amount: m[k].amount, turns: m[k].turns } : null; });
+    ['reflect', 'stunned', 'stunImmune'].forEach(function (k) { u[k] = !!m[k]; });
+    return true;
+  }
+
+  function loadBattle(state, run) {
+    var b = run.battle;
+    if (!wholeUpTo(b.combo, Infinity) || !wholeUpTo(b.foeSparks, SPARK_MAX)) return null;
+    if (!Array.isArray(b.heroes) || b.heroes.length !== PARTY_SIZE || !Array.isArray(b.foes) || b.foes.length !== state.enemies.length) return null;
+    var ok = state.heroes.every(function (h, i) {
+      if (!putMarks(h, b.heroes[i])) return false;
+      h.acted = !!b.heroes[i].acted;
+      h.satOut = !!b.heroes[i].satOut;
+      return true;
+    }) && state.enemies.every(function (e, i) {
+      var m = b.foes[i];
+      if (!putMarks(e, m) || !wholeUpTo(m.hp || 0, e.maxHp) || !ELEMENTS[m.element]) return false;
+      e.hp = m.hp || 0;
+      e.element = m.element;
+      if (m.phase === PHASE_TWO && ENEMIES[e.type].phase2) e.phase = PHASE_TWO;
+      return true;
+    });
+    if (!ok || partyDown(state) || waveCleared(state)) return null;
+    state.combo = b.combo;
+    state.foeSparks = b.foeSparks;
+    return state;
+  }
+
   function wholeUpTo(n, max) { return typeof n === 'number' && n >= 0 && n <= max && Math.floor(n) === n; }
 
   // The state a saved run stands for, or null when it isn't a valid one
@@ -579,14 +637,15 @@
     if (!Array.isArray(run.hp) || run.hp.length !== PARTY_SIZE || !wholeUpTo(run.sparks, SPARK_MAX)) return null;
     var state = newGame(seed, run.party);
     for (var i = 0; i < PARTY_SIZE; i++) {
-      if (!wholeUpTo(run.hp[i], state.heroes[i].maxHp) || run.hp[i] === 0) return null;
-      state.heroes[i].hp = run.hp[i];
+      // Nobody starts a wave fallen, but in the middle of a fight they can be.
+      if (!wholeUpTo(run.hp[i], state.heroes[i].maxHp) || (run.hp[i] === 0 && !run.battle)) return null;
     }
     state.sparks = run.sparks;
     if (wholeUpTo(run.bestCombo, Infinity)) state.bestCombo = run.bestCombo;
     for (var k in state.stats) if (run.stats && wholeUpTo(run.stats[k], Infinity)) state.stats[k] = run.stats[k];
     startWave(state, run.wave);
-    return state;
+    state.heroes.forEach(function (h, i) { h.hp = run.hp[i]; });
+    return run.battle ? loadBattle(state, run) : state;
   }
 
   function findHero(state, id) {
@@ -1170,7 +1229,7 @@
     makeRng: makeRng, comboBonus: comboBonus, noteDamage: noteDamage,
     healAmount: healAmount, blockedDamage: blockedDamage,
     landedShare: landedShare, sparksEarned: sparksEarned, buffSize: buffSize,
-    validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave, saveRun: saveRun, loadRun: loadRun,
+    validParty: validParty, newGame: newGame, startWave: startWave, nextWave: nextWave, saveRun: saveRun, saveBattle: saveBattle, loadRun: loadRun,
     startPlayerTurn: startPlayerTurn,
     livingHeroes: livingHeroes, livingEnemies: livingEnemies, readyHeroes: readyHeroes,
     waveCleared: waveCleared, partyDown: partyDown, isLastWave: isLastWave,

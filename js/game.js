@@ -130,6 +130,14 @@
     try { return C.loadRun(JSON.parse(localStorage.getItem(RUN_KEY) || 'null')); } catch (e) { return null; }
   }
 
+  // Keep the fight as it stands, so a page that reloads (or is closed) goes on
+  // from this very turn. Called before a skill is paid for and once a move is
+  // over: a skill cut off in the middle was never used, and its Sparks are
+  // still there. A new campaign leaves the old save alone until its first move.
+  function keepBattle() {
+    if (game.moved) saveRun(C.saveBattle(game.state));
+  }
+
   function clearRun() {
     try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ }
   }
@@ -407,6 +415,7 @@
     hideScreen();
     if (C.validParty(game.pick)) { settings.party = game.pick.slice(); saveSettings(); }
     game.state = C.newGame(undefined, settings.party);
+    game.moved = false; // see keepBattle
     game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
@@ -416,7 +425,8 @@
     enterChoose();
   }
 
-  // Go on with the saved campaign, from the start of its wave.
+  // Go on with the saved campaign: from the turn it was left in, or from the
+  // start of its wave.
   function continueRun() {
     var s = savedRun();
     if (!s) { showTitle(); return; }
@@ -425,6 +435,7 @@
     game.custom = false;
     game.pick = s.heroes.map(function (h) { return h.id; });
     game.state = s;
+    game.moved = true;
     game.phaseShift = null;
     game.floaters = [];
     game.anims = {};
@@ -519,11 +530,9 @@
   function showDefeat() {
     if (game.state.custom) { showResult(false); return; }
     // Continuing later is worth the same as Retry: this wave with a fresh band.
-    if (game.state.wave > 0) {
-      var s = game.state;
-      saveRun({ wave: s.wave, party: s.heroes.map(function (h) { return h.id; }), hp: s.heroes.map(function (h) { return h.maxHp; }),
-        sparks: C.SPARK_START, bestCombo: s.bestCombo, stats: s.stats });
-    }
+    var s = game.state;
+    saveRun({ wave: s.wave, party: s.heroes.map(function (h) { return h.id; }), hp: s.heroes.map(function (h) { return h.maxHp; }),
+      sparks: C.SPARK_START, bestCombo: s.bestCombo, stats: s.stats });
     game.mode = 'defeat';
     hideMenu();
     showScreen(
@@ -667,6 +676,7 @@
 
   function enterChoose() {
     var s = game.state;
+    keepBattle();
     game.mode = 'choose';
     game.allyPick = null;
     var ready = C.readyHeroes(s);
@@ -840,6 +850,8 @@
   function playSkill(key, allyId) {
     var s = game.state;
     var hero = C.HEROES[game.heroId];
+    game.moved = true;
+    keepBattle();
     var pattern = C.beginHeroAction(s, game.heroId, key, game.targetUid, allyId);
     if (!pattern) return;
     hideMenu();
@@ -855,6 +867,8 @@
   }
 
   function startEnemyTurn() {
+    game.moved = true;
+    keepBattle();
     showEvents(C.beginEnemyTurn(game.state));
     if (C.waveCleared(game.state)) {
       later(700, C.isLastWave(game.state) ? showVictory : showWaveClear);
